@@ -1,7 +1,7 @@
 ================================================================
 Mednafen PC-FX : change log for the Queen of Queens build
                : Paul Daniel
-               : last updated 2026-11-19
+               : last updated 2026-11-22
 ================================================================
 
   Five improvements, across four files plus one added library,
@@ -387,6 +387,14 @@ Mednafen PC-FX : change log for the Queen of Queens build
     (default 44) the filter applies in full; between the two it
     fades in. Both at 0 filters every pixel.
 
+  SHARPNESS DEFAULTS (November 2026)
+    sharpness -0.20, resolution -0.25 (offsets from the rgb
+    preset). Resolution -0.5 softened text and hard edges
+    visibly against stock; 0 brought stair steps back on the
+    lower edge of Manami Toyota's hair on Wrestler Select.
+    -0.25 keeps the hair smooth with crisper text. Judged at
+    1440x1200 with bilinear scaling (xscale and yscale 5).
+
   EDGE PADDING (November 2026)
     Symptom: ragged dark strips down the left and right sides of
     the picture, first seen in HuneX Fighters; stock Mednafen
@@ -503,11 +511,13 @@ SETTINGS REFERENCE
   pcfx.gamma             0.5-2.0    midtone depth, 1.0 = off,
                                     default 0.97
   pcfx.ntsc              off | svideo | composite | rgb | monochrome
-  pcfx.ntsc.sharpness   -2.0-2.0    offset; lower softens edges
+  pcfx.ntsc.sharpness   -2.0-2.0    offset; lower softens edges,
+                                    default -0.20
   pcfx.ntsc.resolution  -2.0-2.0    offset; lower cuts detail.
                                     Raising above 0 does nothing
                                     measurable - 0 already passes
                                     everything the signal carries.
+                                    Default -0.25
   pcfx.ntsc.brightness  -1.0-1.0    offset; compensates the filter,
                                     default 0.05
   pcfx.ntsc.contrast    -1.0-1.0    offset

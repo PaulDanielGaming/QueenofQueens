@@ -261,8 +261,8 @@ All in `mednafen.cfg`, no rebuild needed:
 pcfx.chroma_gain       0.5–2.0    colour purity, 1.0 = plain BT.601, default 0.96
 pcfx.gamma             0.5–2.0    midtone depth, 1.0 = off, default 0.97
 pcfx.ntsc              off | svideo | composite | rgb | monochrome
-pcfx.ntsc.sharpness   -2.0–2.0    offset from preset; lower softens edges
-pcfx.ntsc.resolution  -2.0–2.0    offset; lowering works, raising above 0 does nothing
+pcfx.ntsc.sharpness   -2.0–2.0    offset from preset; lower softens edges, default -0.20
+pcfx.ntsc.resolution  -2.0–2.0    offset; lowering softens detail, raising above 0 does nothing, default -0.25
 pcfx.ntsc.brightness  -1.0–1.0    offset; the filter costs ~5%, default 0.05 compensates
 pcfx.ntsc.contrast    -1.0–1.0    offset
 pcfx.ntsc.bleed       -2.0–2.0    offset
@@ -298,7 +298,7 @@ Settled values for an S-Video → RetroTink 2x → CRT reference:
 ```
 pcfx.ntsc rgb
 pcfx.ntsc.sharpness -0.20
-pcfx.ntsc.resolution -0.5
+pcfx.ntsc.resolution -0.25
 pcfx.ntsc.brightness 0.05
 pcfx.gamma 0.97
 pcfx.chroma_gain 0.96

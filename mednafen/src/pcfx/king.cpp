@@ -1885,7 +1885,9 @@ void KING_Init(void)
    // preset carries its own tuning - S-Video for instance sets sharpness and
    // resolution to 0.2 and turns artifacts and fringing OFF at -1 - so
    // assigning here would clobber that and make S-Video look like composite.
-   // 0.0 therefore means "use the preset as the author intended".
+   // 0.0 therefore means "use the preset as the author intended". The
+   // defaults (sharpness -0.20, resolution -0.25) keep Manami Toyota's hair
+   // free of stair steps on the Wrestler Select screen while text stays crisp.
    setup.sharpness  += MDFN_GetSettingF("pcfx.ntsc.sharpness");
    setup.resolution += MDFN_GetSettingF("pcfx.ntsc.resolution");
    setup.bleed      += MDFN_GetSettingF("pcfx.ntsc.bleed");
