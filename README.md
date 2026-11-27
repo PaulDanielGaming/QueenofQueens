@@ -285,7 +285,7 @@ pcfx.cd_spinup_ms_per_s     300    spin-up delay per second of idle beyond that,
 pcfx.cd_spinup_max_ms       3900   spin-up limit
 pcfx.cd_sector_scale        1.0    sector delivery scale
 pcfx.v810_flag_stall        1      V810 flag-use stall, stock 0
-pcfx.kram_write_clocks      0      extra clocks per KRAM data-port write
+pcfx.kram_write_clocks      8      extra clocks per KRAM data-port write, stock 0
 pcfx.vdc_data_write_clocks  0      extra clocks per VDC data-port write
 ```
 

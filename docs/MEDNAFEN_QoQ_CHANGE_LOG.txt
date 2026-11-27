@@ -504,7 +504,7 @@ SETTINGS REFERENCE
   pcfx.cd_spinup_max_ms     3900    spin-up limit
   pcfx.cd_sector_scale       1.0    sector delivery scale
   pcfx.v810_flag_stall         1    flag-use stall, stock 0
-  pcfx.kram_write_clocks       0    extra KRAM write clocks
+  pcfx.kram_write_clocks       8    extra KRAM write clocks, stock 0
   pcfx.vdc_data_write_clocks   0    extra VDC write clocks
   pcfx.chroma_gain       0.5-2.0    colour purity, 1.0 = BT.601,
                                     default 0.96

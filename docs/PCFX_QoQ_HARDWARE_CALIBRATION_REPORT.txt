@@ -195,10 +195,11 @@ Each item lists what it is, where it is, the setting, the default and the stock-
   Source:   an early fit used 1.077 (Disc A 124.127 s, max drift 0.579 s, Disc B unchanged at 45.666 s).
             The drive read-ahead model replaces it and fits both discs at 1.0.
 
-4.6 KRAM data-port write cost (new, left at 0)
+4.6 KRAM data-port write cost (new, default 8)
   What:     extra CPU clocks per write to KING register 0x0E through port 0x604 or the 0xBC000000 window.
   Where:    pcfx/king.cpp, king.h, io-handler.inc, mem-handler.inc; setting in pcfx/pcfx.cpp.
-  Setting:  pcfx.kram_write_clocks    default 0      stock 0
+  Setting:  pcfx.kram_write_clocks    default 8      stock 0
+            8 added to the stock cost of about 4 gives the measured 12 clocks a write.
   Source:   gameblabla, PCFXemu, DIAG7 measurement (12.2 clocks per dense OUT.H against about 4 in stock).
             No measurable effect on Queen of Queens timing (section 3.6).
 
