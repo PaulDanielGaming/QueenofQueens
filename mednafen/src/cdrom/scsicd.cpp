@@ -308,6 +308,8 @@ static void VirtualReset(void)
 
  pce_lastsapsp_timestamp = monotonic_timestamp;
  PCFXLastResetTS = monotonic_timestamp;	// QoQ private build
+ if(WhichSystem != SCSICD_PCE && getenv("PCFX_DRIVE_LOG"))
+  fprintf(stderr, "RST t=%.3f\n", (double)monotonic_timestamp / System_Clock);
 
  PrevHeadAddress = PrevSectorCount = SectorAddr = SectorCount = SectorIndex = 0;
  read_sec_start = read_sec = 0;
@@ -886,6 +888,14 @@ static void FinishMODESELECT6(const uint8 *data, const uint8 data_len)
         //for(uint32 i = 0; i < data_len; i++)
         // printf("0x%02x ", data[i]);
         //printf("\n");
+
+	if(getenv("PCFX_DRIVE_LOG"))
+	{
+	 fprintf(stderr, "MSEL t=%.3f", (double)monotonic_timestamp / System_Clock);
+	 for(uint32 i = 0; i < data_len; i++)
+	  fprintf(stderr, " %02x", data[i]);
+	 fprintf(stderr, "\n");
+	}
 
         if(data_len < 4)
         {
@@ -2123,27 +2133,39 @@ static void DoREADBase(uint32 sa, uint32 sc)
   // 60 fps capture (720x480) of the console's video output.  The PC Engine curve is kept only as
   // the measure of distance: x is its value for this seek less its value for a same-spot read at
   // the head position, and the tables give the PC-FX time for x.  Each row names its console
-  // figure.  Between rows the time is interpolated; no console figure exists for seeks between
-  // about 700 and 46000 sectors, or backward seeks between about 700 and 124000 sectors
-  // (UNPROVEN ON HARDWARE there).  One console (new laser); another drive may differ.
+  // figure.  Between rows the time is interpolated.  Rows for seeks of 2000 to 21000 sectors come
+  // from load gaps of a commercial disc, not from single-seek figures.  One console (new laser);
+  // another drive may differ.
   // pcfx.cd_seek_model 0 is the scaled PC Engine curve as before.
   if(MDFN_GetSettingUI("pcfx.cd_seek_model") == 1)
   {
    static const double fwd[][2] = {
-    {    0,   0 },	// same spot: test 02 repeat opens 7-8 fields at inner, mid and outer disc,
+    {    0,   0 },	// same spot: D1 test 02 repeat opens 7-8 fields at inner, mid and outer disc,
 			// which the read and the handshake of 2048 bytes alone account for
-    {  183, 140 },	// 200 sectors on: test 04 repeat DMA reads 12-13, 16, 24, 36, 56 fields
-    {  678, 494 },	// 46000 sectors on: test 02 first open, outer spot, 38 fields
-    { 1003, 542 },	// 78000 sectors on: test 02 first open, mid spot, 41 fields
-    { 1283, 667 },	// 124000 sectors on: test 05 to OUT 45, 45, 44 fields
+    {  183, 140 },	// 200 sectors on: D1 test 04 repeat DMA reads 12-13, 16, 24, 36, 56 fields
+    {  285, 215 },	// 2500 sectors on: load gaps (see below)
+    {  592, 240 },	// 21000 sectors on: load gaps
+    {  678, 494 },	// 46000 sectors on: D1 test 02 first open, outer spot, 38 fields
+    { 1003, 542 },	// 78000 sectors on: D1 test 02 first open, mid spot, 41 fields
+    { 1283, 667 },	// 124000 sectors on: D1 test 05 to OUT 45, 45, 44 fields
    };
    static const double back[][2] = {
     {    0,   0 },	// same spot, as above
-    {  183, 140 },	// 520 sectors back: test 04 first reads 17, 24, 35 fields; test 05 first 13
-    { 1183, 786 },	// 124000 sectors back: test 05 to IN 49, 57 fields; test 04 first read 49
+    {  183, 140 },	// 520 sectors back: D1 test 04 first reads 17, 24, 35 fields; test 05 first 13
+    {  274, 228 },	// 2200 sectors back: load gaps
+    {  530, 582 },	// 15000 sectors back: load gaps
+    { 1183, 786 },	// 124000 sectors back: D1 test 05 to IN 49, 57 fields; test 04 first read 49
    };
+   // "Load gaps" rows are not single-seek figures.  They are fitted to nine load gaps of Queen
+   // of Queens on a console (60 fps capture, 2026-11-03), each holding one to ten seeks of 500
+   // to 21100 sectors: disc A boot 11.484 s, title to menu 1.616 s, match load 14.083 s; disc B
+   // boot 11.634 s, title to menu 0.833 s and 0.883 s, Scenario start 2.533 s, intro end to
+   // wrestler select 1.367 s, match load 10.717 s.  2026-11-28: refitted from emulator runs of
+   // all nine with PCFX_DRIVE_LOG (smallest worst-case error, fewest changes); every gap within
+   // 0.101 s.  The console's disc B boot is 0.150 s longer than its disc A boot with shorter
+   // seeks, so no table brings both boots closer than about 0.10 s.
    const double (*t)[2] = (sa < head_pos) ? back : fwd;
-   const int n = (sa < head_pos) ? 3 : 5;
+   const int n = (sa < head_pos) ? 5 : 7;
    double x = get_pce_cd_seek_ms(head_pos, sa) - get_pce_cd_seek_ms(head_pos, head_pos);
    int i = 1;
 
@@ -2169,13 +2191,21 @@ static void DoREADBase(uint32 sa, uint32 sc)
    }
   }
 
+  const double log_base_ms = seekms;
+  double log_reset_ms = 0, log_spin_ms = 0, log_idle_s = 0;
+  const double log_x = get_pce_cd_seek_ms(head_pos, sa) - get_pce_cd_seek_ms(head_pos, head_pos);
+  const uint32 log_head = head_pos;
+
   // Drive still re-initialising after a SCSI bus reset: no data until pcfx.cd_reset_ms after the reset.
   PCFXResetMs = MDFN_GetSettingF("pcfx.cd_reset_ms");
   {
    const double since_reset_ms = (double)(monotonic_timestamp - PCFXLastResetTS) * 1000.0 / System_Clock;
 
    if(since_reset_ms >= 0 && since_reset_ms < PCFXResetMs)
-    seekms += PCFXResetMs - since_reset_ms;
+   {
+    log_reset_ms = PCFXResetMs - since_reset_ms;
+    seekms += log_reset_ms;
+   }
   }
 
   // Spindle slowed after a long idle: spin-up delay grows with the idle time beyond pcfx.cd_spindown_s.
@@ -2183,10 +2213,27 @@ static void DoREADBase(uint32 sa, uint32 sc)
    const double idle_s = (double)(monotonic_timestamp - PCFXLastActivityTS) / System_Clock;
    const double spindown_s = MDFN_GetSettingF("pcfx.cd_spindown_s");
 
+   log_idle_s = idle_s;
    if(idle_s > spindown_s)
-    seekms += std::min<double>((idle_s - spindown_s) * MDFN_GetSettingF("pcfx.cd_spinup_ms_per_s"), MDFN_GetSettingF("pcfx.cd_spinup_max_ms"));
+   {
+    log_spin_ms = std::min<double>((idle_s - spindown_s) * MDFN_GetSettingF("pcfx.cd_spinup_ms_per_s"), MDFN_GetSettingF("pcfx.cd_spinup_max_ms"));
+    seekms += log_spin_ms;
+   }
   }
   PCFXLastActivityTS = monotonic_timestamp;
+
+  // PCFX_DRIVE_LOG=1 in the environment prints one line per read command to stderr: emulated time,
+  // head position, target sector, sector count, distance measure x, and the seek, reset and spin-up
+  // time charged.  For fitting against console captures.
+  {
+   static int drive_log = -1;
+
+   if(drive_log < 0)
+    drive_log = getenv("PCFX_DRIVE_LOG") ? 1 : 0;
+   if(drive_log)
+    fprintf(stderr, "DRV t=%.3f head=%u sa=%u n=%u x=%.1f seek=%.1f reset=%.1f spin=%.1f idle=%.2f\n",
+	(double)monotonic_timestamp / System_Clock, (unsigned)log_head, (unsigned)sa, (unsigned)sc, log_x, log_base_ms, log_reset_ms, log_spin_ms, log_idle_s);
+  }
 
   CDReadTimer += ((uint64) System_Clock * seekms) / 1000;
 
@@ -3302,6 +3349,11 @@ uint32 SCSICD_Run(scsicd_timestamp_t system_timestamp)
        else
        {
 	bool prev_ps = (cdda.CDDAStatus == CDDASTATUS_PLAYING || cdda.CDDAStatus == CDDASTATUS_SCANNING);
+
+	if(WhichSystem != SCSICD_PCE && getenv("PCFX_DRIVE_LOG"))
+	 fprintf(stderr, "CMD t=%.3f %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x cdda=%d\n", (double)monotonic_timestamp / System_Clock,
+		cd.command_buffer[0], cd.command_buffer[1], cd.command_buffer[2], cd.command_buffer[3], cd.command_buffer[4],
+		cd.command_buffer[5], cd.command_buffer[6], cd.command_buffer[7], cd.command_buffer[8], cd.command_buffer[9], (int)cdda.CDDAStatus);
 
         cmd_info_ptr->func(cd.command_buffer);
 

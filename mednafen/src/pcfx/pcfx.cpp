@@ -296,6 +296,48 @@ static void Emulate(EmulateSpecStruct *espec)
  // Call this AFTER all the EndFrame/Flush/ResetTS stuff
  RebaseTS(v810_timestamp, new_base_ts);
 
+
+ // PCFX_LUMA_LOG=1 in the environment prints one line per frame to stderr: frame number and the
+ // mean luma of the displayed picture on the video scale (16 black, 235 white).  For measuring
+ // black gaps (loads) against console captures with no recording.
+ {
+  static int luma_log = -1;
+  static uint32 luma_frame = 0;
+
+  if(luma_log < 0)
+   luma_log = getenv("PCFX_LUMA_LOG") ? 1 : 0;
+  if(luma_log && espec->surface && !espec->skip)
+  {
+   const MDFN_Surface* sf = espec->surface;
+   const MDFN_Rect dr = espec->DisplayRect;
+   double acc = 0;
+   uint64 npix = 0;
+
+   for(int32 y = dr.y; y < dr.y + dr.h; y++)
+   {
+    const uint32* row = sf->pixels + y * sf->pitchinpix;
+    int32 x0 = dr.x, w = dr.w;
+    uint64 line = 0;
+
+    if(espec->LineWidths[0] != ~0)
+     w = espec->LineWidths[y];
+    for(int32 x = x0; x < x0 + w; x++)
+    {
+     int r, g, b;
+
+     sf->DecodeColor(row[x], r, g, b);
+     line += 66 * r + 129 * g + 25 * b;
+    }
+    if(w > 0)
+    {
+     acc += (double)line / w;
+     npix++;
+    }
+   }
+   fprintf(stderr, "YF %u %.2f\n", luma_frame, npix ? 16.0 + acc / npix / 256.0 : 16.0);
+  }
+  luma_frame++;
+ }
  espec->MasterCycles = v810_timestamp - new_base_ts;
 
  PCFX_V810.ResetTS(new_base_ts);
@@ -1192,7 +1234,7 @@ static const MDFNSetting PCFXSettings[] =
   { "pcfx.kbus_arbitration", MDFNSF_EMU_STATE | MDFNSF_UNTRUSTED_SAFE, gettext_noop("KING K-BUS arbitration."), gettext_noop("Hudson C6272_2 3.2.2: KRAM requests are served BG, HuC6271, SCSI, CPU in that order. With pcfx.kram_cost_model 1: while a RAINBOW (HuC6271) transfer is enabled and every cycle of the KRAM bank it reads is taken by displayed BG fetches, SCSI DMA does not advance, as on a real PC-FX (diagnostic disc D2, tests 33 to 37, 60 fps capture at 720x480, 2026-11-27). With pcfx.kram_cost_model 0: SCSI DMA into, and CPU access to, a bank with no free cycle wait for blanking (the earlier model, not borne out by D2 tests 33 and 34)."), MDFNST_BOOL, "1" },
   { "pcfx.kbus_wait_clocks", MDFNSF_EMU_STATE | MDFNSF_UNTRUSTED_SAFE, gettext_noop("CPU clocks charged for a KRAM port access that waits for blanking (pcfx.kram_cost_model 0)."), gettext_noop("Used with pcfx.kbus_arbitration under pcfx.kram_cost_model 0. 34 is 1606 ns, Gameblabla's console figure for a KRAM write with every microprogram slot busy (PCFXemu DIAG12); diagnostic disc D2 measured 1259 to 1288 ns."), MDFNST_UINT, "34", "0", "4096" },
   { "pcfx.kram_cost_model", MDFNSF_EMU_STATE | MDFNSF_UNTRUSTED_SAFE, gettext_noop("CPU cost of KRAM data-port access."), gettext_noop("1: by the K-BUS cycles in use in the bank accessed, measured on a real PC-FX with diagnostic disc D2 (60 fps capture at 720x480, 2026-11-27): a write takes 379 ns with no cycle in use, 463 with 2, 583 to 588 with 4, 797 with 6, 1259 to 1288 with 8; a read 1139 ns with none and 3644 with 8; planes hidden by priority use no cycles. 0: the fixed charges pcfx.kram_write_clocks and pcfx.king_io_clocks."), MDFNST_UINT, "1", "0", "1" },
-  { "pcfx.king_io_clocks", MDFNSF_EMU_STATE | MDFNSF_UNTRUSTED_SAFE, gettext_noop("Extra CPU clocks per access to a KING port other than a KRAM data access."), gettext_noop("Fitted to a real PC-FX: diagnostic disc D1 test 03, 131072 bytes by CPU handshake in 260 to 262 fields (60 fps capture, 2026-11-27). 0 is stock timing, which gives 204 to 213 fields; 14 gives 259 to 262 with pcfx.cd_seek_model 1. Under pcfx.kram_cost_model 0 it is also charged on KRAM data reads."), MDFNST_UINT, "14", "0", "64" },
+  { "pcfx.king_io_clocks", MDFNSF_EMU_STATE | MDFNSF_UNTRUSTED_SAFE, gettext_noop("Extra CPU clocks per access to a KING port other than a KRAM data access."), gettext_noop("Bounded by two captures of a real PC-FX. Queen of Queens disc A, boot load (60 fps capture, 2026-11-03): 11.484 s on the console; 11.550 s here for any value from 0 to 8, 11.567 at 9, 11.818 at 10, 12.687 at 14, since the loader reads a status port and a data port for each byte and above 8 it falls behind the drive. Diagnostic disc D1 test 03 (2026-11-27): 131072 bytes by a slower CPU handshake in 260 to 262 fields on the console, 297 to 300 on disc D2; 0 gives 204 to 213 fields here and 14 gives 259 to 262. 8 is the largest value the Queen of Queens capture allows. Under pcfx.kram_cost_model 0 it is also charged on KRAM data reads."), MDFNST_UINT, "8", "0", "64" },
   { "pcfx.king_plane_table", MDFNSF_EMU_STATE | MDFNSF_UNTRUSTED_SAFE, gettext_noop("Show KING BG planes only in combinations the manual lists."), gettext_noop("Hudson C6272_3 Reference a) II lists 25 displayable combinations of planes by colour mode; a 16M or 64K plane is displayed alone. With this on, a combination outside the table shows no KING BG plane, as a real PC-FX did with diagnostic disc D1 (60 fps capture, 2026-11-27)."), MDFNST_BOOL, "1" },
   { "pcfx.kram_write_clocks", MDFNSF_EMU_STATE | MDFNSF_UNTRUSTED_SAFE, gettext_noop("Extra CPU clocks per write to KING's KRAM data port."), gettext_noop("Stock timing charges about 4 clocks per back-to-back OUT.H to KRAM; gameblabla measured about 12 on a real PC-FX (PCFXemu DIAG7). 0 is stock timing; 8 brings a write to the measured 12. No measurable effect on Queen of Queens FMV timing."), MDFNST_UINT, "8", "0", "64" },
   { "pcfx.vdc_data_write_clocks", MDFNSF_EMU_STATE | MDFNSF_UNTRUSTED_SAFE, gettext_noop("Extra CPU clocks per write to a VDC data port."), gettext_noop("Added to the stock 2 clocks for writes to the HuC6270 data ports (0x404, 0x504). 0 is stock timing and matches the Queen of Queens VS-screen name dissolve on a real PC-FX; 36 matches its pre-title black holds but slows the dissolve."), MDFNST_UINT, "0", "0", "256" },

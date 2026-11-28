@@ -255,11 +255,11 @@ Frame-counted against a 60 fps capture of a near-new PC-FX running the original 
 
 ## 7. Console-measured drive, KING and K-BUS timing (2026-11-27)
 
-Every figure in this section was read from 60 fps captures (720x480) of a real PC-FX running two purpose-built diagnostic discs. The discs time their own drive and video-memory operations and print the results on screen. No value here was chosen by eye or by what suited a game.
+The figures in this section were read from 60 fps captures (720x480) of a real PC-FX running two purpose-built diagnostic discs. The discs time their own drive and video-memory operations and print the results on screen. Two values also rest on the Queen of Queens console capture of section 6: the seek table's rows for seeks of 2,000 to 21,000 sectors, and the KING port cost. No value here was chosen by eye.
 
-**Seek model.** The seek delay of section 5 scales the PC Engine CD curve. That curve was never measured on a PC-FX and no pair of scales fits the console: the PC-FX drive's seek time rises much less with distance, and a read at the spot the head already sits on costs no seek. `pcfx.cd_seek_model 1`, now the default, keeps the PC Engine curve only as the measure of distance and takes the time from a table of console figures. `pcfx.cd_seek_model 0` is the scaled curve of sections 5 and 6 at its 2026-11-03 values.
+**Seek model.** The seek delay of section 5 scales the PC Engine CD curve. That curve was never measured on a PC-FX and no pair of scales fits the console: the PC-FX drive's seek time rises much less with distance, and a read at the spot the head already sits on costs no seek. `pcfx.cd_seek_model 1`, now the default, keeps the PC Engine curve only as the measure of distance and takes the time from a table of console figures. The diagnostic disc gives the rows for short seeks and for seeks of 46,000 sectors and more. The rows in between (forward about 2,500 and 21,000 sectors, backward about 2,200 and 15,000) are fitted to the nine Queen of Queens load gaps of section 6, re-measured on 2026-11-28 with the drive log: every load within 0.10 s of the console (table below). `pcfx.cd_seek_model 0` is the scaled curve of sections 5 and 6 at its 2026-11-03 values.
 
-**KING port cost.** A loop that takes 131,072 bytes from the drive by CPU handshake runs in 260 and 262 fields on the console and in 204 to 213 with stock timing. The drive's own handshake cannot explain the gap, because DMA reads on the same console run at the drive's full rate. `pcfx.king_io_clocks` charges extra CPU clocks for each access to a KING port other than a KRAM data access. The default of 14 gives 259 to 261 fields.
+**KING port cost.** A loop that takes 131,072 bytes from the drive by CPU handshake runs in 260 and 262 fields on the console and in 204 to 213 with stock timing. The drive's own handshake cannot explain the gap, because DMA reads on the same console run at the drive's full rate. `pcfx.king_io_clocks` charges extra CPU clocks for each access to a KING port other than a KRAM data access. 14 gives 259 to 262 fields, matching that loop, but slows the Queen of Queens disc A boot load to 12.69 s (console 11.48 s): its loader reads a status port and a data port for every byte and falls behind the drive above 8. The default is 8, the largest value that keeps that load at console time. At 8 the diagnostic loop runs faster than on the console.
 
 | Drive test (fields) | Console | Before | Now |
 |---|---|---|---|
@@ -269,7 +269,7 @@ Every figure in this section was read from 60 fps captures (720x480) of a real P
 | Seek outward, 124,000 sectors | 45, 45, 44 | 34 to 36 | 44 to 45 |
 | Seek inward, 124,000 sectors | 49, 57 | 64 | 51 to 52 |
 | DMA read, 16 / 40 / 64 / 120 sectors | 16 / 24 / 36 / 56 | 15 to 23 / 24 to 33 / 34 to 42 / 56 to 65 | 15 / 25 / 34 to 35 / 57 |
-| CPU read, 64 sectors | 260, 262 | 204 to 213 | 259 to 261 |
+| CPU read, 64 sectors | 260, 262 | 204 to 213 | 259 to 261 at `king_io_clocks` 14; faster at the default of 8 |
 
 **KRAM access cost.** The time the CPU needs for one KRAM access depends on how many K-BUS cycles of that KRAM bank the microprogram has in use. `pcfx.kram_cost_model 1`, now the default, charges each access by that count. Planes hidden by priority use no cycles: with every plane hidden the console's write time is the free-bank figure.
 
@@ -289,11 +289,27 @@ Gameblabla measured the KRAM write on a console before us ([PCFXemu](https://git
 
 **Plane combinations.** The same manual (C6272_3, Reference a, II) lists 25 combinations of KING background planes by colour mode that can be displayed. A 16M or 64K colour plane is displayed alone. On the console a combination outside the table showed no KING plane. `pcfx.king_plane_table 1`, now the default, reproduces that.
 
-**Retail check.** The Queen of Queens disc A intro keeps its length to the frame against section 6 (33 scene cuts matched). The loads before it total 13 frames less.
+**Retail check (2026-11-28).** Queen of Queens loads on the default settings against the console capture of section 6. Spin-up is normalised to the console's idle time where the run's idle time differed. Seconds.
+
+| Load | Console | Now | Error |
+|---|---|---|---|
+| Disc A boot | 11.484 | 11.584 | +0.100 |
+| Disc B boot | 11.634 | 11.533 | -0.101 |
+| Disc A title to menu | 1.616 | 1.626 | +0.010 |
+| Disc B title to menu, 1st | 0.833 | 0.786 | -0.047 |
+| Disc B title to menu, 2nd | 0.883 | 0.786 | -0.097 |
+| Disc B Scenario start to intro | 2.533 | 2.448 | -0.085 |
+| Disc B intro end to select | 1.367 | 1.320 | -0.047 |
+| Disc A match load | 14.083 | 14.167 | +0.084 |
+| Disc B match load | 10.717 | 10.815 | +0.098 |
+| Disc A entrance clip change | 11.116 | 11.166 | +0.050 |
+| Disc B entrance clip change | 11.183 | 11.149 | -0.034 |
+
+The console's Disc B boot takes 0.150 s longer than its Disc A boot although its seeks are shorter, so no seek table brings both boots closer than about 0.10 s. The Disc B Scenario intro plays in 23.936 s and 20.844 s (console 23.950 s and 20.883 s).
 
 **Not covered by a console figure.** The measurements come from one console.
 
-- Forward seeks between about 700 and 46,000 sectors and backward seeks between about 700 and 124,000. The table interpolates across them.
+- Single seeks between about 700 and 46,000 sectors forward and 700 and 124,000 backward. Between the diagnostic rows the table uses rows fitted to Queen of Queens load gaps, which hold one to ten seeks each, and interpolates.
 - KRAM access with an odd number of cycles in use, and reads with 2, 4 or 6. These are interpolated.
 - The split of the KING port cost between port kinds.
 - Whether the DMA's words are lost or late in the arbitration case. The console shows the outcome only.
@@ -337,7 +353,7 @@ pcfx.cd_spinup_max_ms       3900   spin-up limit
 pcfx.cd_sector_scale        1.0    sector delivery scale
 pcfx.v810_flag_stall        1      V810 flag-use stall, stock 0
 pcfx.kram_write_clocks      8      extra clocks per KRAM data-port write, stock 0
-pcfx.king_io_clocks         14     extra clocks per KING port access other than a KRAM data access, stock 0
+pcfx.king_io_clocks         8      extra clocks per KING port access other than a KRAM data access, stock 0
 pcfx.kram_cost_model        1      1 KRAM access charged by K-BUS cycles in use (section 7), 0 fixed charges
 pcfx.kbus_arbitration       1      1 a DMA and a RAINBOW transfer on one full bank lose the DMA's data (section 7)
 pcfx.kbus_wait_clocks       34     kram_cost_model 0: clocks for a CPU KRAM access that waits
@@ -345,7 +361,9 @@ pcfx.king_plane_table       1      1 shows KING planes only in combinations the 
 pcfx.vdc_data_write_clocks  0      extra clocks per VDC data-port write
 ```
 
-An older cfg may still hold `pcfx.cd_seek_scale 0.5` or `0.6`, or `pcfx.vdc_data_write_clocks 36`. Set them to the values above, or delete the lines so the defaults apply.
+An older cfg may still hold `pcfx.cd_seek_scale 0.5` or `0.6`, `pcfx.vdc_data_write_clocks 36`, or `pcfx.king_io_clocks 14` (written by the 2026-11-28 build). Set them to the values above, or delete the lines so the defaults apply.
+
+Test logs, set in the environment rather than the cfg: `PCFX_DRIVE_LOG=1` prints one line per drive command, reset and read (seek, reset delay, spin-up and idle time charged); `PCFX_LUMA_LOG=1` prints the mean brightness of each frame; `PCFX_PLANE_LOG=1` prints the KING microprogram, RAINBOW and bank state on each change. All three print to standard error.
 
 Any NTSC mode other than `off` widens output from 256 to 602 pixels, so reduce `pcfx.xscale` to suit.
 

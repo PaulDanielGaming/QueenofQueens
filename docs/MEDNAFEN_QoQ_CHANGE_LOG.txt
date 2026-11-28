@@ -1,11 +1,12 @@
 ================================================================
 Mednafen PC-FX : change log for the Queen of Queens build
                : Paul Daniel
-               : last updated 2026-11-22
+               : last updated 2026-11-28
 ================================================================
 
   Five improvements, across four files plus one added library,
-  and a timing calibration against real hardware (November
+  a timing calibration against real hardware and a set of
+  console-measured drive, KING and K-BUS models (November
   2026). Everything else is stock.
 
       1. confetti bar repair            rainbow.cpp
@@ -17,12 +18,15 @@ Mednafen PC-FX : change log for the Queen of Queens build
                                         pcfx.cpp, timer.cpp,
                                         king.cpp, io-handler.inc,
                                         mem-handler.inc
+      7. console-measured drive, KING   scsicd.cpp, king.cpp,
+         and K-BUS timing               king.h, pcfx.cpp,
+                                        io-handler.inc
 
   The seek latency derives from David Shadoff's PC Engine CD
   work — it reuses the existing get_pce_cd_seek_ms model. Two
   of the calibration changes are ported from Sauce's PCFXemu
   (gameblabla), one resting on a hardware measurement by David
-  Shadoff. Section 8 has the details.
+  Shadoff. Section 8 has the details; section 9 covers item 7.
 
 ================================================================
 1. rainbow.cpp — CONFETTI REPAIR                    (frozen v20)
@@ -489,12 +493,75 @@ Mednafen PC-FX : change log for the Queen of Queens build
     QoQ); a fixed per-command latency (fits as negative).
 
 ================================================================
+9. CONSOLE-MEASURED DRIVE, KING AND K-BUS TIMING (Nov 27-28 2026)
+----------------------------------------------------------------
+  REFERENCE
+    Two diagnostic discs (D1, D2) run on a real PC-FX (new
+    laser), captured at 60 fps (720x480) and read frame by
+    frame; Hudson's HuC6272 manual (C6272_2, C6272_3); the
+    Queen of Queens console capture of section 8. Full figures:
+    README section 7.
+
+  CHANGES
+    - Seek model 1 (pcfx.cd_seek_model, default 1): the PC
+      Engine curve gives only the distance; the time comes from
+      a table of console figures (scsicd.cpp). Diagnostic rows
+      for short seeks and 46,000 sectors or more; rows for
+      2,000 to 21,000 sectors fitted to the Queen of Queens load
+      gaps.
+    - KING port access cost (pcfx.king_io_clocks, default 8).
+    - KRAM access charged by the K-BUS cycles in use in the
+      bank (pcfx.kram_cost_model, default 1).
+    - K-BUS arbitration (pcfx.kbus_arbitration, default 1): a
+      SCSI DMA's words do not reach KRAM while a RAINBOW
+      transfer reads the same bank and that bank has all 8
+      cycles in use.
+    - Plane combinations outside the manual's table show no
+      KING plane (pcfx.king_plane_table, default 1).
+    - Test logs: PCFX_DRIVE_LOG, PCFX_LUMA_LOG, PCFX_PLANE_LOG.
+
+  2026-11-28 CORRECTIONS
+    king_io_clocks 14 -> 8. At 14 the Queen of Queens disc A
+    boot load ran 12.687 s (console 11.484 s): the loader reads
+    a status port and a data port for every byte and falls
+    behind the drive above 8.
+    Load-gap rows refitted after re-measuring all nine Queen of
+    Queens loads with the drive log. The Disc B match load was
+    +0.164 s (disc A only had been rechecked). Rows now forward
+    {285, 215} {592, 240}, backward {274, 228} {530, 582},
+    chosen for the smallest worst-case error with the fewest
+    changes.
+
+  RESULT (Queen of Queens, default settings, seconds; spin-up
+  normalised to the console idle time)
+    Disc A boot              11.484 console   11.584   +0.100
+    Disc B boot              11.634           11.533   -0.101
+    Disc A title to menu      1.616            1.626   +0.010
+    Disc B title to menu 1    0.833            0.786   -0.047
+    Disc B title to menu 2    0.883            0.786   -0.097
+    Disc B Scenario start     2.533            2.448   -0.085
+    Disc B intro end          1.367            1.320   -0.047
+    Disc A match load        14.083           14.167   +0.084
+    Disc B match load        10.717           10.815   +0.098
+    Disc A entrance clip     11.116           11.166   +0.050
+    Disc B entrance clip     11.183           11.149   -0.034
+    Disc B Scenario intro parts 23.936 / 20.844 (console
+    23.950 / 20.883).
+    The console's Disc B boot is 0.150 s longer than its Disc A
+    boot with shorter seeks; no seek table brings both closer
+    than about 0.10 s.
+
+================================================================
 SETTINGS REFERENCE
 ----------------------------------------------------------------
   All live in mednafen.cfg, no rebuild needed.
 
-  pcfx.cd_seek_scale        0.35    forward seek scale, 0 = off
-  pcfx.cd_seek_scale_back   0.69    backward seek scale
+  pcfx.cd_seek_model           1    1 console seek table, 0 scaled
+                                    PC Engine curve
+  pcfx.cd_seek_scale        0.35    model 0: forward scale, 0 = off
+  pcfx.cd_seek_floor_scale    -1    model 0: same-spot scale,
+                                    negative uses cd_seek_scale
+  pcfx.cd_seek_scale_back   0.69    model 0: backward scale
   pcfx.cd_buffer_kb          240    drive buffer, stock 64
   pcfx.cd_resume_level_kb     28    restart level, stock 0
   pcfx.cd_resume_ms          280    restart delay, stock 0
@@ -504,7 +571,18 @@ SETTINGS REFERENCE
   pcfx.cd_spinup_max_ms     3900    spin-up limit
   pcfx.cd_sector_scale       1.0    sector delivery scale
   pcfx.v810_flag_stall         1    flag-use stall, stock 0
-  pcfx.kram_write_clocks       8    extra KRAM write clocks, stock 0
+  pcfx.kram_write_clocks       8    kram_cost_model 0: extra KRAM
+                                    write clocks, stock 0
+  pcfx.king_io_clocks          8    extra clocks per KING port
+                                    access other than KRAM data
+  pcfx.kram_cost_model         1    1 KRAM access by K-BUS cycles
+                                    in use, 0 fixed charges
+  pcfx.kbus_arbitration        1    DMA and RAINBOW on one full
+                                    bank lose the DMA's words
+  pcfx.kbus_wait_clocks       34    kram_cost_model 0: CPU KRAM
+                                    access wait
+  pcfx.king_plane_table        1    KING planes only in listed
+                                    combinations
   pcfx.vdc_data_write_clocks   0    extra VDC write clocks
   pcfx.chroma_gain       0.5-2.0    colour purity, 1.0 = BT.601,
                                     default 0.96
@@ -572,6 +650,10 @@ OPEN / UNRESOLVED
 
   SPIN-UP CURVE
     Rests on two loads after long idle (13.4 s and 23.5 s).
+    On diagnostic disc D2 the first read after several idle
+    minutes took 26 fields on the console; the spin-down model
+    adds about 190. A second condition for the delay is not
+    identified.
 
   BLOCK-BOUNDARY OVER-READ (found, measured, NOT shipped)
     bits_bytes_left counts physical bytes, but FetchWidgywabbit

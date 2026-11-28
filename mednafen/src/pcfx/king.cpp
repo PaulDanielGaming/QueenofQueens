@@ -3091,7 +3091,7 @@ static void DrawActive(void)
     static uint32 plane_log_last = 0xFFFFFFFF;
     if(plane_log < 0)
      plane_log = getenv("PCFX_PLANE_LOG") ? 1 : 0;
-    const uint32 plane_log_key = king->bgmode | ((uint32)king->priority << 16) ^ (king->PageSetting << 4) ^ ((uint32)king->RAINBOWTransferControl << 30);
+    const uint32 plane_log_key = king->bgmode | (((uint32)king->priority << 16) ^ (king->PageSetting << 4) ^ ((uint32)king->RAINBOWTransferControl << 30));
     if(plane_log && (king->MPROGControl & 0x1) && plane_log_last != plane_log_key)
     {
      plane_log_last = plane_log_key;
