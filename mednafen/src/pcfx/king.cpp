@@ -761,13 +761,141 @@ uint8 KING_RB_Fetch(void)
  return(ret);
 }
 
-static void DoRealDMA(uint8 db)
+// K-BUS arbitration (pcfx.kbus_arbitration) and the displayable plane table
+// (pcfx.king_plane_table).  Sources: Hudson C6272_2 3.2.2 (during active display KRAM
+// requests are served BG > HuC6271 > SCSI > CPU; in blanking Refresh > ADPCM > HuC6271 >
+// SCSI > CPU), C6272_3 access-format figures ("empty boxes are unused K-BUS cycles"),
+// C6272_3 Reference a) II (the 25 displayable combinations of non-rotation planes).
+static bool KBusArbitration = false;
+static bool PlaneTableStrict = false;
+static uint32 KBusWaitClocks = 34;
+static uint32 KRAMCostModel = 0;
+
+void KING_SetKBusArbitration(bool on, uint32 wait_clocks)
+{
+ KBusArbitration = on;
+ KBusWaitClocks = wait_clocks;
+}
+
+void KING_SetKRAMCostModel(uint32 model)
+{
+ KRAMCostModel = model;
+}
+
+void KING_SetPlaneTableStrict(bool on)
+{
+ PlaneTableStrict = on;
+}
+
+static INLINE bool KBus_InBlanking(void)
+{
+ return fx_vce.in_hblank || fx_vce.raster_counter < 22 || fx_vce.raster_counter >= 262;
+}
+
+// True when the microprogram is running and every one of the eight K-BUS cycles of the
+// bank holding KRAM word address A (bank B: bit 17 set) is a BG fetch: no cycle is left
+// unused for SCSI or the CPU during active display.
+static INLINE bool KBus_BankTaken(uint32 A)
+{
+ if(!(king->MPROGControl & 0x1))
+  return false;
+ const unsigned base = (A & 0x20000) ? 0x8 : 0x0;
+ for(unsigned i = 0; i < 8; i++)
+  if(king->MPROGData[base + i] & 0x100)	// NOP: an unused cycle
+   return false;
+ return true;
+}
+
+// The K-BUS cycles in use in the bank holding KRAM word address A (0 to 8): microprogram
+// slots of that bank that are not NOP and whose plane is not hidden by priority.
+// Console basis: diagnostic disc D2 test 31 on a real PC-FX (60 fps capture,
+// 720x480, 2026-11-27): planes hidden by priority leave the CPU's KRAM write time at its
+// free-bank value, so they take no cycles.
+static INLINE unsigned KBus_BankCycles(uint32 A)
+{
+ if(!(king->MPROGControl & 0x1))
+  return 0;
+ const unsigned base = (A & 0x20000) ? 0x8 : 0x0;
+ unsigned n = 0;
+ for(unsigned i = 0; i < 8; i++)
+ {
+  const unsigned mpd = king->MPROGData[base + i];
+  if(!(mpd & 0x100) && ((king->priority >> (((mpd >> 6) & 0x3) * 3)) & 0x7))
+   n++;
+ }
+ return n;
+}
+
+// pcfx.kram_cost_model 1: CPU clocks for a KRAM data-port access by the cycles in use in
+// the bank accessed, relative to the stock charge.  Console figures (diagnostic disc D2,
+// tests 31 and 32, nanoseconds an access in a dense loop): write 379 (0 cycles), 463 (2),
+// 583-588 (4), 797 (6), 1259-1288 (8); read 1139 (0), 3644 (8).  Odd counts and the read
+// values between 0 and 8 are interpolated: UNPROVEN ON HARDWARE.
+static const int8 KRAMWriteByCycles[9] = { -1, 0, 1, 2, 4, 6, 8, 13, 18 };
+static const uint8 KRAMReadByCycles[9] = { 11, 12, 14, 19, 25, 31, 37, 51, 65 };
+
+// The HuC6271's film fetches come from KRAM over the K-BUS.  True when a RAINBOW transfer
+// is enabled, it reads the bank a SCSI DMA is writing, and every cycle of that bank is
+// taken by displayed BG fetches: three requesters on one bank with no cycle free.
+// Console basis (real PC-FX, 60 fps captures): diagnostic disc D2 tests 35 to
+// 37: with 4 and 6 cycles of the film's bank in use the film runs at its full rate; with
+// 8 the reader's DMA reads into that bank fail (film 1-2 a second, reader errors 2).  A
+// DMA alone into a bank with 8 cycles in use is not slowed (tests 33, 34).  Queen of
+// Queens plays its video with 8 rotation fetches in bank A: its RAINBOW transfer and its
+// DMA use opposite banks at any moment.  Mechanism inferred from C6272_2 3.2.2 (BG,
+// HuC6271, SCSI, CPU in that order).  UNPROVEN ON HARDWARE as a mechanism; the outcomes
+// are the console's.
+static INLINE bool KBus_FilmStarved(void)
+{
+ return (king->RAINBOWTransferControl & 1) && !((king->RAINBOWKRAMA ^ king->DMATransferAddr) & 0x20000) &&
+        KBus_BankCycles(king->DMATransferAddr) == 8;
+}
+
+// True when the BG colour modes (register 0x10) are one of the combinations the manual
+// lists for planes without rotation.  With a rotation fetch in the microprogram the other
+// table (Reference a) I) applies; it is not checked here.
+static bool PlaneCombinationListed(void)
+{
+ unsigned n[6] = { 0, 0, 0, 0, 0, 0 };	// by mode: 1 = 4 colours, 2 = 16, 3 = 256, 4 = 64K, 5 = 16M
+ unsigned planes = 0;
+
+ for(unsigned i = 0; i < 16; i++)
+  if(!(king->MPROGData[i] & 0x100) && (king->MPROGData[i] & 0x20))
+   return true;
+
+ for(unsigned bg = 0; bg < 4; bg++)
+ {
+  const unsigned m = (king->bgmode >> (bg * 4)) & 0x7;
+  if(m >= 1 && m <= 5)
+  {
+   n[m]++;
+   planes++;
+  }
+ }
+ if(n[5] || n[4])		// rows 1 and 2: a 16M or 64K plane is displayed alone
+  return planes == 1;
+ if(n[3] > 2)
+  return false;
+ if(n[3] == 2)			// row 3
+  return planes == 2;
+ if(n[3] == 1)			// rows 4 to 11
+ {
+  if(n[2] > 2) return false;
+  if(n[2] == 2) return n[1] == 0;
+  if(n[2] == 1) return n[1] <= 2;
+  return n[1] <= 3;
+ }
+ return true;			// rows 12 to 25: any four or fewer 16- and 4-colour planes
+}
+
+static void DoRealDMA(uint8 db, bool store = true)
 {
  if(!king->DMATransferFlipFlop)
   king->DMALatch = db;
  else
  {
-  king->DMAPagePtr[king->DMATransferAddr & 0x3FFFF] = king->DMALatch | (db << 8);
+  if(store)
+   king->DMAPagePtr[king->DMATransferAddr & 0x3FFFF] = king->DMALatch | (db << 8);
   king->DMATransferAddr = ((king->DMATransferAddr + 1) & 0x1FFFF) | (king->DMATransferAddr & 0x20000);
   king->DMATransferSize = (king->DMATransferSize - 2) & 0x3FFFF;
   if(!king->DMATransferSize)
@@ -1080,10 +1208,21 @@ v810_timestamp_t MDFN_FASTCALL KING_Update(const v810_timestamp_t timestamp)
        //SCSICD_SetACK(true);
        //PCFX_SetEvent(PCFX_EVENT_SCSI, SCSICD_Run(timestamp));
 
-       if(king->DMAStatus & 0x1)
+       if((king->DMAStatus & 0x1) && KBusArbitration && !KRAMCostModel && KBus_BankTaken(king->DMATransferAddr) && !KBus_InBlanking())
        {
+        // pcfx.kram_cost_model 0, the earlier model: with no unused cycle in the destination
+        // bank the byte is not acknowledged and waits for blanking.  Not borne out by the
+        // console (diagnostic disc D2 tests 33, 34).
         king->DRQ = false;
-        DoRealDMA(king->data_cache);
+       }
+       else if(king->DMAStatus & 0x1)
+       {
+        // pcfx.kram_cost_model 1 with pcfx.kbus_arbitration: while the film is starved of
+        // K-BUS cycles (KBus_FilmStarved) the transfer runs and its words do not reach
+        // KRAM.  Console outcome (D2 test 37): no time-out, the reader's data check fails
+        // twice.  That the words are lost, and not late, is UNPROVEN ON HARDWARE.
+        king->DRQ = false;
+        DoRealDMA(king->data_cache, !(KBusArbitration && KRAMCostModel && KBus_FilmStarved()));
         SCSICD_SetACK(true);
         scsicd_ne = SCSICD_Run(running_timestamp);
        }
@@ -1429,14 +1568,56 @@ static INLINE void SCSI_Reg3_Write(const v810_timestamp_t timestamp, uint8 V, bo
 // Set from pcfx.kram_write_clocks (pcfx.cpp); 0 = stock timing.
 static uint32 KRAMWriteExtraClocks = 0;
 
+// Extra CPU clocks for every other access to a KING port (0x600-0x6FF): register select,
+// register data other than a KRAM data write, and the status port.  Set from
+// pcfx.king_io_clocks.  Fitted to a console figure: diagnostic disc D1 test 03 (131072 bytes
+// taken by CPU handshake, about 11.5 KING port accesses a byte) ran in 260 to 262 fields on a
+// PC-FX, 60 fps capture of 2026-11-27; with 0 the same code runs in 204 to 213 fields.
+// The fit is one lump: how the cost splits between port kinds, and whether part of it is
+// the drive answering ACK, is UNPROVEN ON HARDWARE.
+static uint32 KINGIOExtraClocks = 0;
+
+void KING_SetIOExtraClocks(uint32 clocks)
+{
+ KINGIOExtraClocks = clocks;
+}
+
+uint32 KING_IOExtraClocks(void)
+{
+ return KINGIOExtraClocks;
+}
+
+// Extra clocks for a read of KING port A: a KRAM data read under pcfx.kram_cost_model 1 is
+// charged by the cycles in use in its bank, any other read pcfx.king_io_clocks.
+uint32 KING_ReadExtraClocks(uint32 A)
+{
+ if(KRAMCostModel && (A & 0x704) == 0x604 && king->AR == 0x0E)
+  return KRAMReadByCycles[KBus_BankCycles(king->KRAMRA)];
+ return KINGIOExtraClocks;
+}
+
 void KING_SetKRAMWriteExtraClocks(uint32 clocks)
 {
  KRAMWriteExtraClocks = clocks;
 }
 
-uint32 KING_KRAMWriteExtraClocks(uint32 A)
+int32 KING_KRAMWriteExtraClocks(uint32 A)
 {
- return (KRAMWriteExtraClocks && (A & 0x704) == 0x604 && king->AR == 0x0E) ? KRAMWriteExtraClocks : 0;
+ int32 ret = 0;
+
+ if((A & 0x704) == 0x604 && king->AR == 0x0E)
+ {
+  if(KRAMCostModel)
+   return KRAMWriteByCycles[KBus_BankCycles(king->KRAMWA)];	// -1 with the bank free: one clock under the stock charge
+  ret = KRAMWriteExtraClocks;
+  // CPU access ranks last on the K-BUS: with every cycle of the bank taken by BG fetches
+  // it is served in blanking.  The wait is a fixed charge (pcfx.kbus_wait_clocks).
+  if(KBusArbitration && KBus_BankTaken(king->KRAMWA) && !KBus_InBlanking())
+   ret += KBusWaitClocks;
+ }
+ else
+  ret = KINGIOExtraClocks;
+ return ret;
 }
 
 void KING_Write16(const v810_timestamp_t timestamp, uint32 A, uint16 V)
@@ -2903,7 +3084,24 @@ static void DrawActive(void)
    MDFN_FastArraySet(bg_linebuffer + 8, 0, 256);
 
     // Only bother to draw the BGs if the microprogram is enabled.
-   if(king->MPROGControl & 0x1)
+   {
+    // PCFX_PLANE_LOG=1: each change of the BG colour modes while planes are drawn, with
+    // whether the combination is in the manual's table (a check for pcfx.king_plane_table).
+    static int plane_log = -1;
+    static uint32 plane_log_last = 0xFFFFFFFF;
+    if(plane_log < 0)
+     plane_log = getenv("PCFX_PLANE_LOG") ? 1 : 0;
+    const uint32 plane_log_key = king->bgmode | ((uint32)king->priority << 16) ^ (king->PageSetting << 4) ^ ((uint32)king->RAINBOWTransferControl << 30);
+    if(plane_log && (king->MPROGControl & 0x1) && plane_log_last != plane_log_key)
+    {
+     plane_log_last = plane_log_key;
+     fprintf(stderr, "KING planes: bgmode %04x priority %04x %s; microprogram", king->bgmode, (unsigned)king->priority, PlaneCombinationListed() ? "listed" : "NOT LISTED");
+     for(unsigned mi = 0; mi < 16; mi++)
+      fprintf(stderr, " %03x", king->MPROGData[mi]);
+     fprintf(stderr, "; RAINBOW control %x KRAM %05x, pages %04x, cycles in use A %u B %u\n", king->RAINBOWTransferControl, (unsigned)king->RAINBOWKRAMA, (unsigned)king->PageSetting, KBus_BankCycles(0), KBus_BankCycles(0x20000));
+    }
+   }
+   if((king->MPROGControl & 0x1) && !(PlaneTableStrict && !PlaneCombinationListed()))
    {
     for(int prio = 1; prio <= 7; prio++)
     {

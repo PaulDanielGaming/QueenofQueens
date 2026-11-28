@@ -253,6 +253,55 @@ Frame-counted against a 60 fps capture of a near-new PC-FX running the original 
 
 ---
 
+## 7. Console-measured drive, KING and K-BUS timing (2026-11-27)
+
+Every figure in this section was read from 60 fps captures (720x480) of a real PC-FX running two purpose-built diagnostic discs. The discs time their own drive and video-memory operations and print the results on screen. No value here was chosen by eye or by what suited a game.
+
+**Seek model.** The seek delay of section 5 scales the PC Engine CD curve. That curve was never measured on a PC-FX and no pair of scales fits the console: the PC-FX drive's seek time rises much less with distance, and a read at the spot the head already sits on costs no seek. `pcfx.cd_seek_model 1`, now the default, keeps the PC Engine curve only as the measure of distance and takes the time from a table of console figures. `pcfx.cd_seek_model 0` is the scaled curve of sections 5 and 6 at its 2026-11-03 values.
+
+**KING port cost.** A loop that takes 131,072 bytes from the drive by CPU handshake runs in 260 and 262 fields on the console and in 204 to 213 with stock timing. The drive's own handshake cannot explain the gap, because DMA reads on the same console run at the drive's full rate. `pcfx.king_io_clocks` charges extra CPU clocks for each access to a KING port other than a KRAM data access. The default of 14 gives 259 to 261 fields.
+
+| Drive test (fields) | Console | Before | Now |
+|---|---|---|---|
+| Repeat open | 7 to 8 | 11 to 14 | 8 to 9 |
+| First open, mid disc | 41 | 32 to 34 | 40 to 41 |
+| First open, 46,000 sectors further out | 38 | 26 to 28 | 38 |
+| Seek outward, 124,000 sectors | 45, 45, 44 | 34 to 36 | 44 to 45 |
+| Seek inward, 124,000 sectors | 49, 57 | 64 | 51 to 52 |
+| DMA read, 16 / 40 / 64 / 120 sectors | 16 / 24 / 36 / 56 | 15 to 23 / 24 to 33 / 34 to 42 / 56 to 65 | 15 / 25 / 34 to 35 / 57 |
+| CPU read, 64 sectors | 260, 262 | 204 to 213 | 259 to 261 |
+
+**KRAM access cost.** The time the CPU needs for one KRAM access depends on how many K-BUS cycles of that KRAM bank the microprogram has in use. `pcfx.kram_cost_model 1`, now the default, charges each access by that count. Planes hidden by priority use no cycles: with every plane hidden the console's write time is the free-bank figure.
+
+| KRAM access in a dense loop (ns) | Console | Now |
+|---|---|---|
+| Write, no cycle in use | 379 | 373 |
+| Write, 2 cycles in use | 463 | 467 |
+| Write, 4 cycles in use | 583, 588 | 607 |
+| Write, 6 cycles in use | 797 | 794 |
+| Write, 8 cycles in use | 1259, 1288 | 1262 |
+| Read, no cycle in use | 1139 | 1121 |
+| Read, 8 cycles in use | 3644 | 3646 |
+
+Gameblabla measured the KRAM write on a console before us ([PCFXemu](https://github.com/gameblabla/pcfxemu), DIAG7 and DIAG12). His 378 ns agrees with our 379 ns for a free bank, and his 567 ns sits beside our 583 to 588 ns with 4 cycles in use. His 1606 ns for every slot busy differs from our 1259 to 1288 ns. `pcfx.kram_cost_model 0` keeps the earlier fixed charges, `pcfx.kram_write_clocks` and `pcfx.kbus_wait_clocks`, which were set from his figures.
+
+**K-BUS arbitration.** Hudson's HuC6272 manual (C6272_2, 3.2.2) gives the order in which KRAM requests are served: background fetches, HuC6271, SCSI, CPU. On the console a SCSI DMA alone into a bank with all 8 cycles in use arrives intact and on time. When a RAINBOW transfer reads that same bank while the DMA writes it, the DMA's data does not arrive: a film read this way fell from 20 frames a second to 1 or 2. With 4 or 6 cycles in use the film ran at 20. `pcfx.kbus_arbitration 1`, now the default, reproduces this: the DMA runs and its words do not reach KRAM. Queen of Queens, which plays its video with 8 rotation fetches in one bank and reads and writes opposite banks, is identical frame for frame with the setting on and off.
+
+**Plane combinations.** The same manual (C6272_3, Reference a, II) lists 25 combinations of KING background planes by colour mode that can be displayed. A 16M or 64K colour plane is displayed alone. On the console a combination outside the table showed no KING plane. `pcfx.king_plane_table 1`, now the default, reproduces that.
+
+**Retail check.** The Queen of Queens disc A intro keeps its length to the frame against section 6 (33 scene cuts matched). The loads before it total 13 frames less.
+
+**Not covered by a console figure.** The measurements come from one console.
+
+- Forward seeks between about 700 and 46,000 sectors and backward seeks between about 700 and 124,000. The table interpolates across them.
+- KRAM access with an odd number of cycles in use, and reads with 2, 4 or 6. These are interpolated.
+- The split of the KING port cost between port kinds.
+- Whether the DMA's words are lost or late in the arbitration case. The console shows the outcome only.
+- The first open after power-on, which runs 8 fields fast, and the first read after several idle minutes, which the spin-down model of section 6 delays by about 190 fields where the console showed no delay.
+- Scenes that redraw large objects into KRAM every frame load the console more than the emulator.
+
+---
+
 ## Settings
 
 All in `mednafen.cfg`, no rebuild needed:
@@ -274,8 +323,10 @@ pcfx.ntsc.edge_hi      0–255      edge gate, full filtering from this contrast
 Drive and CPU timing (section 6). Defaults are the calibrated values:
 
 ```
-pcfx.cd_seek_scale          0.35   forward seek scale, 0 disables the seek delay
-pcfx.cd_seek_scale_back     0.69   backward seek scale
+pcfx.cd_seek_model          1      1 console-measured seek times (section 7), 0 scaled PC Engine curve
+pcfx.cd_seek_scale          0.35   model 0: forward seek scale, 0 disables the seek delay
+pcfx.cd_seek_floor_scale    -1     model 0: scale of the curve's same-spot value, negative uses cd_seek_scale
+pcfx.cd_seek_scale_back     0.69   model 0: backward seek scale
 pcfx.cd_buffer_kb           240    drive buffer, stock 64
 pcfx.cd_resume_level_kb     28     restart level, stock 0
 pcfx.cd_resume_ms           280    restart delay, stock 0
@@ -286,6 +337,11 @@ pcfx.cd_spinup_max_ms       3900   spin-up limit
 pcfx.cd_sector_scale        1.0    sector delivery scale
 pcfx.v810_flag_stall        1      V810 flag-use stall, stock 0
 pcfx.kram_write_clocks      8      extra clocks per KRAM data-port write, stock 0
+pcfx.king_io_clocks         14     extra clocks per KING port access other than a KRAM data access, stock 0
+pcfx.kram_cost_model        1      1 KRAM access charged by K-BUS cycles in use (section 7), 0 fixed charges
+pcfx.kbus_arbitration       1      1 a DMA and a RAINBOW transfer on one full bank lose the DMA's data (section 7)
+pcfx.kbus_wait_clocks       34     kram_cost_model 0: clocks for a CPU KRAM access that waits
+pcfx.king_plane_table       1      1 shows KING planes only in combinations the manual lists
 pcfx.vdc_data_write_clocks  0      extra clocks per VDC data-port write
 ```
 

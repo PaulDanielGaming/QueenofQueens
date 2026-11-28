@@ -2112,7 +2112,62 @@ static void DoREADBase(uint32 sa, uint32 sc)
   // in the same least-squares fit.
   const float seek_scale = MDFN_GetSettingF("pcfx.cd_seek_scale");
   PCFXSeekScaleBack = MDFN_GetSettingF("pcfx.cd_seek_scale_back");
-  seekms = get_pce_cd_seek_ms(head_pos, sa) * ((sa < head_pos) ? PCFXSeekScaleBack : seek_scale);
+  // 2026-11-27: pcfx.cd_seek_floor_scale scales the curve's floor (its value for a same-spot read)
+  // apart from the travel above it, for forward seeks.  Console basis (diagnostic disc D1,
+  // 60 fps capture, new-laser console): a repeat read of the same sectors takes 12-13 fields, which
+  // the 0.35 floor gives, while a seek across the disc outward takes 45, which needs more travel
+  // time than 0.35 of the curve.  A negative value (the default) uses pcfx.cd_seek_scale for both,
+  // as before.
+  // 2026-11-27: pcfx.cd_seek_model 1 (the default) replaces the scaled PC Engine curve by seek
+  // times measured on a real PC-FX: diagnostic disc D1, tests 02 to 05, read from a
+  // 60 fps capture (720x480) of the console's video output.  The PC Engine curve is kept only as
+  // the measure of distance: x is its value for this seek less its value for a same-spot read at
+  // the head position, and the tables give the PC-FX time for x.  Each row names its console
+  // figure.  Between rows the time is interpolated; no console figure exists for seeks between
+  // about 700 and 46000 sectors, or backward seeks between about 700 and 124000 sectors
+  // (UNPROVEN ON HARDWARE there).  One console (new laser); another drive may differ.
+  // pcfx.cd_seek_model 0 is the scaled PC Engine curve as before.
+  if(MDFN_GetSettingUI("pcfx.cd_seek_model") == 1)
+  {
+   static const double fwd[][2] = {
+    {    0,   0 },	// same spot: test 02 repeat opens 7-8 fields at inner, mid and outer disc,
+			// which the read and the handshake of 2048 bytes alone account for
+    {  183, 140 },	// 200 sectors on: test 04 repeat DMA reads 12-13, 16, 24, 36, 56 fields
+    {  678, 494 },	// 46000 sectors on: test 02 first open, outer spot, 38 fields
+    { 1003, 542 },	// 78000 sectors on: test 02 first open, mid spot, 41 fields
+    { 1283, 667 },	// 124000 sectors on: test 05 to OUT 45, 45, 44 fields
+   };
+   static const double back[][2] = {
+    {    0,   0 },	// same spot, as above
+    {  183, 140 },	// 520 sectors back: test 04 first reads 17, 24, 35 fields; test 05 first 13
+    { 1183, 786 },	// 124000 sectors back: test 05 to IN 49, 57 fields; test 04 first read 49
+   };
+   const double (*t)[2] = (sa < head_pos) ? back : fwd;
+   const int n = (sa < head_pos) ? 3 : 5;
+   double x = get_pce_cd_seek_ms(head_pos, sa) - get_pce_cd_seek_ms(head_pos, head_pos);
+   int i = 1;
+
+   if(x < 0)
+    x = 0;
+   while(i < n - 1 && x > t[i][0])
+    i++;
+   seekms = t[i - 1][1] + (x - t[i - 1][0]) * (t[i][1] - t[i - 1][1]) / (t[i][0] - t[i - 1][0]);
+  }
+  else
+  {
+   const float floor_scale = MDFN_GetSettingF("pcfx.cd_seek_floor_scale");
+   const double raw = get_pce_cd_seek_ms(head_pos, sa);
+
+   if(sa < head_pos)
+    seekms = raw * PCFXSeekScaleBack;
+   else if(floor_scale < 0)
+    seekms = raw * seek_scale;
+   else
+   {
+    const double floor_ms = get_pce_cd_seek_ms(head_pos, head_pos);
+    seekms = floor_ms * floor_scale + ((raw > floor_ms) ? (raw - floor_ms) * seek_scale : 0);
+   }
+  }
 
   // Drive still re-initialising after a SCSI bus reset: no data until pcfx.cd_reset_ms after the reset.
   PCFXResetMs = MDFN_GetSettingF("pcfx.cd_reset_ms");

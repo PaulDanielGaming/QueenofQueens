@@ -22,7 +22,7 @@ static uint8 MDFN_FASTCALL port_rbyte(v810_timestamp_t &timestamp, uint32 A)
  }
  else if(A >= 0x600 && A <= 0x6FF)
  {
-  timestamp += 4;
+  timestamp += 4 + KING_ReadExtraClocks(A);
   return(KING_Read8(timestamp, A));
  }
  else if(A >= 0x700 && A <= 0x7FF)
@@ -93,7 +93,7 @@ static uint16 MDFN_FASTCALL port_rhword(v810_timestamp_t &timestamp, uint32 A)
  }
  else if(A >= 0x600 && A <= 0x6FF)
  {
-  timestamp += 4;
+  timestamp += 4 + KING_ReadExtraClocks(A);
   return(KING_Read16(timestamp, A));
  }
  else if(A >= 0x700 && A <= 0x7FF)
