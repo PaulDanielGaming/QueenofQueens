@@ -1,13 +1,14 @@
 ================================================================
 Mednafen PC-FX : change log for the Queen of Queens build
                : Paul Daniel
-               : last updated 2026-11-28
+               : last updated 2026-11-29
 ================================================================
 
   Five improvements, across four files plus one added library,
   a timing calibration against real hardware and a set of
   console-measured drive, KING and K-BUS models (November
-  2026). Everything else is stock.
+  2026), with CPU and video costs from a third diagnostic
+  disc. Everything else is stock.
 
       1. confetti bar repair            rainbow.cpp
       2. CD seek latency between clips  scsicd.cpp + pcfx.cpp
@@ -21,12 +22,17 @@ Mednafen PC-FX : change log for the Queen of Queens build
       7. console-measured drive, KING   scsicd.cpp, king.cpp,
          and K-BUS timing               king.h, pcfx.cpp,
                                         io-handler.inc
+      8. console-measured CPU and       v810/, huc6270/vdc.*,
+         video timing                   pcfx.cpp, king.cpp,
+                                        mem-handler.inc,
+                                        io-handler.inc
 
   The seek latency derives from David Shadoff's PC Engine CD
   work — it reuses the existing get_pce_cd_seek_ms model. Two
   of the calibration changes are ported from Sauce's PCFXemu
   (gameblabla), one resting on a hardware measurement by David
-  Shadoff. Section 8 has the details; section 9 covers item 7.
+  Shadoff. Section 8 has the details; section 9 covers item 7 and
+  section 10 item 8.
 
 ================================================================
 1. rainbow.cpp — CONFETTI REPAIR                    (frozen v20)
@@ -552,6 +558,57 @@ Mednafen PC-FX : change log for the Queen of Queens build
     than about 0.10 s.
 
 ================================================================
+10. CONSOLE-MEASURED CPU AND VIDEO TIMING (Nov 29 2026)
+----------------------------------------------------------------
+  REFERENCE
+    Diagnostic disc D3 run on the same PC-FX, captured at 60
+    fps (720x480) and read frame by frame. Full figures: README
+    section 8.
+
+  CHANGES (each default is the console's figure; the stock
+  value restores stock behaviour)
+    - Work RAM data access cost (pcfx.ram_wait_clocks 2,
+      pcfx.ram_row_clocks 2; pcfx.cpp). Instruction fetches are
+      not charged.
+    - BIOS ROM data access cost (pcfx.rom_wait_clocks 1;
+      mem-handler.inc).
+    - HuC6261 read cost (pcfx.vce_read_clocks 1;
+      io-handler.inc).
+    - HuC6270 VRAM write pace (pcfx.vdc_write_pace 15;
+      pcfx.cpp): a VRAM data write waits until 15 clocks after
+      the previous one.
+    - MUL and DIV one clock longer (pcfx.muldiv_extra_clocks 1;
+      v810/). Virtual Boy unaffected.
+    - HuC6261 field flag reads 0 in vertical blanking
+      (pcfx.field_flag_blanking 1; king.cpp).
+    - HuC6270 sprite limits of 8 a line in SM 2 and 4 in SM 3
+      at the standard 256-dot setting (pcfx.vdc_sm_sprite_limit
+      1; huc6270/vdc.cpp). PC Engine unaffected.
+
+  RESULT (Queen of Queens, default settings, seconds; spin-up
+  normalised to the console idle time; before = 2026-11-28)
+                             console  before   now      error
+    Disc A boot              11.484   11.584   11.567   +0.083
+    Disc B boot              11.634   11.534   11.517   -0.117
+    Disc A title to menu      1.616    1.626    1.656   +0.040
+    Disc B title to menu 1    0.833    0.786    0.802   -0.031
+    Disc B title to menu 2    0.883    0.785    0.803   -0.080
+    Disc B Scenario start     2.533    2.448    2.434   -0.099
+    Disc B intro end          1.367    1.321    1.321   -0.046
+    Disc A match load        14.083   14.167   14.191   +0.108
+    Disc B match load        10.717   10.815   10.848   +0.131
+    Disc A intro NEC to title 124.126 (console 124.216), largest
+    scene-cut drift 0.295 (was 0.329). Disc B Scenario intro
+    parts 23.987 / 20.810 (console 23.950 / 20.883).
+    Same key presses as the 2026-11-28 runs: Disc B scenario
+    run 99.3% frame-identical. The other two runs differ only
+    in fade steps and move videos at shifted times (key
+    presses land at other moments); no picture missing or
+    wrong.
+    All seven settings at stock: same frames and drive
+    commands as the 2026-11-28 build.
+
+================================================================
 SETTINGS REFERENCE
 ----------------------------------------------------------------
   All live in mednafen.cfg, no rebuild needed.
@@ -584,6 +641,22 @@ SETTINGS REFERENCE
   pcfx.king_plane_table        1    KING planes only in listed
                                     combinations
   pcfx.vdc_data_write_clocks   0    extra VDC write clocks
+  pcfx.ram_wait_clocks         2    extra work RAM data clocks,
+                                    stock 0
+  pcfx.ram_row_clocks          2    work RAM data access on a new
+                                    DRAM row, stock 3
+  pcfx.rom_wait_clocks         1    extra BIOS ROM data clocks,
+                                    stock 0
+  pcfx.vce_read_clocks         1    extra HuC6261 read clocks,
+                                    stock 0
+  pcfx.vdc_write_pace         15    clocks between HuC6270 VRAM
+                                    writes, stock 0
+  pcfx.muldiv_extra_clocks     1    extra MUL and DIV clocks,
+                                    stock 0
+  pcfx.field_flag_blanking     1    HuC6261 field flag 0 in
+                                    vertical blanking, stock 0
+  pcfx.vdc_sm_sprite_limit     1    HuC6270 SM 2 / SM 3 sprite
+                                    limits, stock 0
   pcfx.chroma_gain       0.5-2.0    colour purity, 1.0 = BT.601,
                                     default 0.96
   pcfx.gamma             0.5-2.0    midtone depth, 1.0 = off,

@@ -59,6 +59,33 @@ static const int RAM_PageNOTMask = ~(RAM_PageSize - 1);
 
 static uint16 Last_VDC_AR[2];
 
+// Memory and port costs measured on a real PC-FX with diagnostic disc D3, test 03 (one-instruction loops timed by the
+// V810's timer, interrupts off, cache on; 60 fps capture at 720x480, 2026-11-29).  Console against stock Mednafen, CPU
+// clocks an instruction once the loop's own 6.0 is taken off: LD.W work RAM 5.1 / 3.0, ST.W work RAM 3.0 / 1.0, two
+// LD.Ws 512 KB apart (a new DRAM row each) 13.2 / 11.0, LD.H BIOS ROM 6.1 / 5.0, IN.H HuC6261 status 8.2 / 7.0, OUT.H
+// HuC6270 VRAM 10.2 (12.6 in burst mode) / 3.0, MUL 14.0 / 13.0, DIV 39.0 / 38.0.  The RAM and ROM charges apply to
+// data accesses only (PCFX_V810.InstrFetch is set for instruction fetches in the accurate-mode core); the fast-mode
+// core does not fetch through these handlers.
+static uint32 RAMWaitClocks = 0;	// pcfx.ram_wait_clocks: each work RAM data access
+static uint32 RAMRowClocks = 3;		// pcfx.ram_row_clocks: a work RAM data access on a new DRAM row (fetches keep 3)
+static uint32 ROMWaitClocks = 0;	// pcfx.rom_wait_clocks: each BIOS ROM data access, over the stock 2
+static uint32 VCEReadExtraClocks = 0;	// pcfx.vce_read_clocks: each HuC6261 port read, over the stock 4
+static uint32 VDCWritePace = 0;		// pcfx.vdc_write_pace: clocks from a HuC6270 VRAM data write to the chip taking the next
+static v810_timestamp_t VDCWriteFreeTS[2];	// when each HuC6270 takes its next VRAM data write
+
+// A CPU halfword write to a HuC6270 data port (port or memory-mapped) while the address register selects VWR
+// (register 2): wait until the chip takes it, then charge the pace from there.  Byte writes are not paced (not measured).
+static INLINE void VDCWritePaceCheck(v810_timestamp_t &timestamp, const unsigned chip)
+{
+ if(!VDCWritePace || (Last_VDC_AR[chip] & 0x1F) != 0x02)
+  return;
+
+ if(timestamp < VDCWriteFreeTS[chip])
+  timestamp = VDCWriteFreeTS[chip];
+
+ VDCWriteFreeTS[chip] = timestamp + 2 + VDCWritePace;
+}
+
 static bool WantHuC6273 = false;
 
 //static 
@@ -92,9 +119,11 @@ static void SaveBackupMemory(void);
 // is in the same DRAM page as the last access.
 #define RAMLPCHECK	\
 {					\
+  if(!PCFX_V810.InstrFetch)		\
+   timestamp += RAMWaitClocks;		\
   if((A & RAM_PageNOTMask) != RAM_LPA)	\
   {					\
-   timestamp += 3;			\
+   timestamp += PCFX_V810.InstrFetch ? 3 : RAMRowClocks;	\
    RAM_LPA = A & RAM_PageNOTMask;	\
   }					\
 }
@@ -151,6 +180,9 @@ static void RebaseTS(const v810_timestamp_t timestamp, const v810_timestamp_t ne
  next_timer_ts -= (timestamp - new_base_timestamp);
  next_adpcm_ts -= (timestamp - new_base_timestamp);
  next_king_ts -= (timestamp - new_base_timestamp);
+
+ for(unsigned chip = 0; chip < 2; chip++)
+  VDCWriteFreeTS[chip] = (VDCWriteFreeTS[chip] > timestamp) ? VDCWriteFreeTS[chip] - (timestamp - new_base_timestamp) : new_base_timestamp;
 
  //printf("RTS: %d %d %d %d\n", next_pad_ts, next_timer_ts, next_adpcm_ts, next_king_ts);
 }
@@ -390,6 +422,8 @@ static void PCFX_Reset(void)
 
  Last_VDC_AR[0] = 0;
  Last_VDC_AR[1] = 0;
+ VDCWriteFreeTS[0] = 0;
+ VDCWriteFreeTS[1] = 0;
 
  memset(RAM, 0x00, RAMSize);
 
@@ -647,6 +681,13 @@ static MDFN_COLD void LoadCommon(std::vector<CDInterface*> *CDInterfaces)
  KING_SetKBusArbitration(MDFN_GetSettingB("pcfx.kbus_arbitration"), MDFN_GetSettingUI("pcfx.kbus_wait_clocks"));
  KING_SetPlaneTableStrict(MDFN_GetSettingB("pcfx.king_plane_table"));
  VDCDataWriteExtraClocks = MDFN_GetSettingUI("pcfx.vdc_data_write_clocks");
+ RAMWaitClocks = MDFN_GetSettingUI("pcfx.ram_wait_clocks");
+ RAMRowClocks = MDFN_GetSettingUI("pcfx.ram_row_clocks");
+ ROMWaitClocks = MDFN_GetSettingUI("pcfx.rom_wait_clocks");
+ VCEReadExtraClocks = MDFN_GetSettingUI("pcfx.vce_read_clocks");
+ VDCWritePace = MDFN_GetSettingUI("pcfx.vdc_write_pace");
+ PCFX_V810.MulDivExtraClocks = MDFN_GetSettingUI("pcfx.muldiv_extra_clocks");
+ KING_SetFieldFlagBlanking(MDFN_GetSettingB("pcfx.field_flag_blanking"));
 
  uint32 RAM_Map_Addresses[1] = { 0x00000000 };
  uint32 BIOSROM_Map_Addresses[1] = { 0xFFF00000 };
@@ -841,6 +882,7 @@ static MDFN_COLD void LoadCommon(std::vector<CDInterface*> *CDInterfaces)
  {
   fx_vdc_chips[i] = new VDC();
   fx_vdc_chips[i]->SetUnlimitedSprites(MDFN_GetSettingB("pcfx.nospritelimit"));
+  fx_vdc_chips[i]->SetSMSpriteLimits(MDFN_GetSettingB("pcfx.vdc_sm_sprite_limit"));
   fx_vdc_chips[i]->SetVRAMSize(65536);
   fx_vdc_chips[i]->SetWSHook(NULL);
   fx_vdc_chips[i]->SetIRQHook(i ? VDCB_IRQHook : VDCA_IRQHook);
@@ -1150,6 +1192,13 @@ static void StateAction(StateMem *sm, const unsigned load, const bool data_only)
 
  MDFNSS_StateAction(sm, load, data_only, StateRegs, "MAIN");
 
+ if(load)
+ {
+  // Not saved: the HuC6270 write pace starts clear after a state load (at most one write's difference).
+  VDCWriteFreeTS[0] = 0;
+  VDCWriteFreeTS[1] = 0;
+ }
+
  for(int i = 0; i < 2; i++)
   fx_vdc_chips[i]->StateAction(sm, load, data_only, i ? "VDC1" : "VDC0");
 
@@ -1237,6 +1286,14 @@ static const MDFNSetting PCFXSettings[] =
   { "pcfx.king_io_clocks", MDFNSF_EMU_STATE | MDFNSF_UNTRUSTED_SAFE, gettext_noop("Extra CPU clocks per access to a KING port other than a KRAM data access."), gettext_noop("Bounded by two captures of a real PC-FX. Queen of Queens disc A, boot load (60 fps capture, 2026-11-03): 11.484 s on the console; 11.550 s here for any value from 0 to 8, 11.567 at 9, 11.818 at 10, 12.687 at 14, since the loader reads a status port and a data port for each byte and above 8 it falls behind the drive. Diagnostic disc D1 test 03 (2026-11-27): 131072 bytes by a slower CPU handshake in 260 to 262 fields on the console, 297 to 300 on disc D2; 0 gives 204 to 213 fields here and 14 gives 259 to 262. 8 is the largest value the Queen of Queens capture allows. Under pcfx.kram_cost_model 0 it is also charged on KRAM data reads."), MDFNST_UINT, "8", "0", "64" },
   { "pcfx.king_plane_table", MDFNSF_EMU_STATE | MDFNSF_UNTRUSTED_SAFE, gettext_noop("Show KING BG planes only in combinations the manual lists."), gettext_noop("Hudson C6272_3 Reference a) II lists 25 displayable combinations of planes by colour mode; a 16M or 64K plane is displayed alone. With this on, a combination outside the table shows no KING BG plane, as a real PC-FX did with diagnostic disc D1 (60 fps capture, 2026-11-27)."), MDFNST_BOOL, "1" },
   { "pcfx.kram_write_clocks", MDFNSF_EMU_STATE | MDFNSF_UNTRUSTED_SAFE, gettext_noop("Extra CPU clocks per write to KING's KRAM data port."), gettext_noop("Stock timing charges about 4 clocks per back-to-back OUT.H to KRAM; gameblabla measured about 12 on a real PC-FX (PCFXemu DIAG7). 0 is stock timing; 8 brings a write to the measured 12. No measurable effect on Queen of Queens FMV timing."), MDFNST_UINT, "8", "0", "64" },
+  { "pcfx.ram_wait_clocks", MDFNSF_EMU_STATE | MDFNSF_UNTRUSTED_SAFE, gettext_noop("Extra CPU clocks per work RAM data access."), gettext_noop("Measured on a real PC-FX with diagnostic disc D3, test 03 (60 fps capture at 720x480, 2026-11-29): LD.W from work RAM 5.1 clocks on the console against 3.0 stock, ST.W 3.0 against 1.0. 0 is stock timing. Instruction fetches are not charged."), MDFNST_UINT, "2", "0", "16" },
+  { "pcfx.ram_row_clocks", MDFNSF_EMU_STATE | MDFNSF_UNTRUSTED_SAFE, gettext_noop("CPU clocks for a work RAM data access on a new DRAM row."), gettext_noop("Measured on a real PC-FX with diagnostic disc D3, test 03 (60 fps capture at 720x480, 2026-11-29): two LD.Ws 512 KB apart 13.2 clocks a turn on the console; 2 with pcfx.ram_wait_clocks 2 gives 13.0. 3 is stock timing. Instruction fetches keep 3."), MDFNST_UINT, "2", "0", "16" },
+  { "pcfx.rom_wait_clocks", MDFNSF_EMU_STATE | MDFNSF_UNTRUSTED_SAFE, gettext_noop("Extra CPU clocks per BIOS ROM data access."), gettext_noop("Measured on a real PC-FX with diagnostic disc D3, test 03 (60 fps capture at 720x480, 2026-11-29): LD.H from the BIOS ROM 6.1 clocks on the console against 5.0 stock. 0 is stock timing. Instruction fetches are not charged."), MDFNST_UINT, "1", "0", "16" },
+  { "pcfx.vce_read_clocks", MDFNSF_EMU_STATE | MDFNSF_UNTRUSTED_SAFE, gettext_noop("Extra CPU clocks per HuC6261 port read."), gettext_noop("Measured on a real PC-FX with diagnostic disc D3, test 03 (60 fps capture at 720x480, 2026-11-29): IN.H from the HuC6261 status 8.2 clocks on the console against 7.0 stock. 0 is stock timing."), MDFNST_UINT, "1", "0", "16" },
+  { "pcfx.vdc_write_pace", MDFNSF_EMU_STATE | MDFNSF_UNTRUSTED_SAFE, gettext_noop("CPU clocks from a HuC6270 VRAM data write until the chip takes the next."), gettext_noop("Measured on a real PC-FX with diagnostic disc D3, test 03 (60 fps capture at 720x480, 2026-11-29): back-to-back OUT.H to HuC6270-A VRAM 16.2 clocks a write with the loop on the console (18.6 in burst mode) against 9.0 stock; 15 gives 17.0. A write that comes later than this costs nothing extra. 0 is stock timing (no pacing). Separate from pcfx.vdc_data_write_clocks, a fixed charge on every data-port write."), MDFNST_UINT, "15", "0", "256" },
+  { "pcfx.muldiv_extra_clocks", MDFNSF_EMU_STATE | MDFNSF_UNTRUSTED_SAFE, gettext_noop("Extra CPU clocks per MUL and DIV."), gettext_noop("Measured on a real PC-FX with diagnostic disc D3, test 03 (60 fps capture at 720x480, 2026-11-29): MUL 14.0 clocks on the console against 13.0 stock, DIV 39.0 against 38.0. MULU and DIVU not measured and not changed. 0 is stock timing."), MDFNST_UINT, "1", "0", "16" },
+  { "pcfx.field_flag_blanking", MDFNSF_EMU_STATE | MDFNSF_UNTRUSTED_SAFE, gettext_noop("HuC6261 field flag reads even in vertical blanking."), gettext_noop("Measured on a real PC-FX with diagnostic disc D3, test 13 (60 fps capture at 720x480, 2026-11-29): in interlace the fields alternate on screen, but the status register's field flag (bit 14), read just after each vertical blanking interrupt, read even in all 60 fields. 1 clears the flag outside lines 22 to 261; in the display period it reads as before (not measured). 0 is stock."), MDFNST_BOOL, "1" },
+  { "pcfx.vdc_sm_sprite_limit", MDFNSF_EMU_STATE | MDFNSF_UNTRUSTED_SAFE, gettext_noop("HuC6270 sprite limits in sprite access modes SM 2 and SM 3."), gettext_noop("Measured on a real PC-FX with diagnostic disc D3, test 11 (60 fps capture at 720x480, 2026-11-29): 8 sprite patterns a line in SM 2 and 4 in SM 3 at HSR 0202H and HDR 041FH. Applied only at horizontal settings where HDE + HSW + HDS + 3 is 11; other settings keep 16, as stock."), MDFNST_BOOL, "1" },
   { "pcfx.vdc_data_write_clocks", MDFNSF_EMU_STATE | MDFNSF_UNTRUSTED_SAFE, gettext_noop("Extra CPU clocks per write to a VDC data port."), gettext_noop("Added to the stock 2 clocks for writes to the HuC6270 data ports (0x404, 0x504). 0 is stock timing and matches the Queen of Queens VS-screen name dissolve on a real PC-FX; 36 matches its pre-title black holds but slows the dissolve."), MDFNST_UINT, "0", "0", "256" },
   { "pcfx.cd_buffer_kb", MDFNSF_EMU_STATE | MDFNSF_UNTRUSTED_SAFE, gettext_noop("CD drive read-ahead buffer size in kilobytes."), gettext_noop("240 is calibrated against a real PC-FX capture of Queen of Queens; 64 is stock Mednafen. Save states made with a different size do not restore the drive buffer."), MDFNST_UINT, "240", "16", "1024" },
   { "pcfx.cd_resume_level_kb", MDFNSF_NOFLAGS, gettext_noop("Buffered data level in kilobytes at which the CD drive restarts reading after its buffer filled."), gettext_noop("28 is calibrated against a real PC-FX capture of Queen of Queens. 0 restarts as soon as one sector fits (stock Mednafen)."), MDFNST_UINT, "28", "0", "1024" },

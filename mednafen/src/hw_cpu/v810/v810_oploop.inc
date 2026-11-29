@@ -890,7 +890,7 @@
 	END_OP();
 
 	BEGIN_OP(MUL);
-             ADDCLOCK(13);
+             ADDCLOCK(13 + MulDivExtraClocks);
 
              uint64 temp = (int64)(int32)P_REG[arg1] * (int32)P_REG[arg2];
 
@@ -942,7 +942,7 @@
              // printf("Div: %08x %08x\n", P_REG[arg1], P_REG[arg2]);
              //}
 
-            ADDCLOCK(38);
+            ADDCLOCK(38 + MulDivExtraClocks);
             if((uint32)P_REG[arg1] == 0) // Divide by zero!
 	    { 
 	     RB_DECPCBY2();

@@ -1027,7 +1027,13 @@ void VDC::FetchSpriteData(void)
 {
  active_sprites = 0;
 
- // First, grab the up to 16 sprites.
+ // Sprite patterns a line: 16, or with SetSMSpriteLimits() on, 8 in SM 2 and 4 in SM 3 at the horizontal setting
+ // measured on a real PC-FX (e = 11; see vdc.h).
+ int sprite_limit = 16;
+ if(sm_sprite_limits && ((MWR_cache >> 2) & 3) >= 2 && (M_vdc_HDE + M_vdc_HSW + M_vdc_HDS + 3) == 11)
+  sprite_limit = (((MWR_cache >> 2) & 3) == 2) ? 8 : 4;
+
+ // First, grab the sprites, up to the limit.
  for(int i = 0; i < 64; i++)
  {
   int16 y = (SAT[i * 4 + 0] & 0x3FF) - 0x40;
@@ -1048,7 +1054,7 @@ void VDC::FetchSpriteData(void)
 
    breepbreep:
 
-   if(active_sprites == 16)
+   if(active_sprites == sprite_limit)
    {
     if(CR & 0x2)
     {
@@ -1149,7 +1155,7 @@ void VDC::FetchSpriteData(void)
   }
  }
 
- sprite_cg_fetch_counter = ((active_sprites < 16) ? active_sprites : 16) * 4;
+ sprite_cg_fetch_counter = ((active_sprites < sprite_limit) ? active_sprites : sprite_limit) * 4;
 }
 
 void VDC::DrawSprites(uint16 *target, int enabled, int boundbox_enabled)
@@ -1838,6 +1844,7 @@ int32 VDC::Reset(void)
 VDC::VDC()
 {
  SetUnlimitedSprites(false);
+ SetSMSpriteLimits(false);
  SetVRAMSize(65536);
  userle = ~0;
  boundbox_enable = false;
@@ -1852,6 +1859,11 @@ VDC::VDC()
 void VDC::SetUnlimitedSprites(const bool nospritelimit)
 {
  unlimited_sprites = nospritelimit;
+}
+
+void VDC::SetSMSpriteLimits(const bool on)
+{
+ sm_sprite_limits = on;
 }
 
 void VDC::SetVRAMSize(const uint32 par_VRAM_Size)

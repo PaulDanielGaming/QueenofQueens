@@ -23,9 +23,11 @@ Two of them are correctness bugs in Mednafen's PC-FX core that had gone unfound 
 4. [Confetti bar repair](#4-confetti-bar-repair--rainbowcpp) — corrupt strip detection
 5. [CD seek latency](#5-cd-seek-latency--scsicdcpp) — head travel delay
 6. [Hardware timing calibration](#6-hardware-timing-calibration) — drive and CPU timing against a 60 fps capture
-7. [Settings](#settings)
-8. [Files changed and building](#files-changed)
-9. [What was ruled out](#what-was-ruled-out)
+7. [Console-measured drive, KING and K-BUS timing](#7-console-measured-drive-king-and-k-bus-timing-2026-11-27) — diagnostic discs D1 and D2
+8. [Console-measured CPU and video timing](#8-console-measured-cpu-and-video-timing-2026-11-29) — diagnostic disc D3
+9. [Settings](#settings)
+10. [Files changed and building](#files-changed)
+11. [What was ruled out](#what-was-ruled-out)
 
 ---
 
@@ -318,6 +320,55 @@ The console's Disc B boot takes 0.150 s longer than its Disc A boot although its
 
 ---
 
+## 8. Console-measured CPU and video timing (2026-11-29)
+
+A third diagnostic disc, D3, ran on the same PC-FX, captured at 60 fps (720x480). It times CPU loads, stores, multiplies, divides and port accesses in loops of known length, and reads the HuC6261 and HuC6270 status under known display settings. Each of the seven settings below defaults to the console's figure. Its stock value restores stock Mednafen behaviour.
+
+- **Work RAM data access** (`pcfx.ram_wait_clocks` 2, `pcfx.ram_row_clocks` 2). LD.W from work RAM takes 5.1 clocks on the console against 3.0 stock, ST.W 3.0 against 1.0. Two LD.Ws 512 KB apart take 13.2 clocks a turn on the console and 13.0 with these values. Instruction fetches are not charged.
+- **BIOS ROM data access** (`pcfx.rom_wait_clocks` 1). LD.H from the ROM takes 6.1 clocks against 5.0.
+- **HuC6261 reads** (`pcfx.vce_read_clocks` 1). IN.H from the status port takes 8.2 clocks against 7.0.
+- **HuC6270 VRAM write pace** (`pcfx.vdc_write_pace` 15). Back-to-back OUT.H to VRAM takes 16.2 clocks a write on the console (18.6 in burst mode) against 9.0 stock. 15 gives 17.0. A write that comes later than that costs nothing extra. `pcfx.vdc_data_write_clocks` is separate and stays 0.
+- **MUL and DIV** (`pcfx.muldiv_extra_clocks` 1). MUL takes 14 clocks against 13, DIV 39 against 38. MULU and DIVU were not measured and are unchanged. The Virtual Boy core is unaffected.
+- **HuC6261 field flag** (`pcfx.field_flag_blanking` 1). In interlace the fields alternate on screen, but bit 14 of the status register, read just after each vertical blanking interrupt, was 0 in all 60 fields. The setting clears it outside lines 22 to 261. In the display period it reads as before, which D3 did not measure.
+- **HuC6270 sprite limits** (`pcfx.vdc_sm_sprite_limit` 1). 8 sprite patterns a line in sprite mode SM 2 and 4 in SM 3 at the standard 256-dot setting (HSR 0202H, HDR 041FH). Other horizontal settings keep 16. The PC Engine core is unaffected.
+
+| D3 test 03, figure printed by the disc | Console | Before | Now |
+|---|---|---|---|
+| MUL loop | 200 | 190 | 200 |
+| DIV loop | 450 | 440 | 450 |
+| LD.W work RAM | 111 | 90 | 110 |
+| ST.W work RAM | 90 | 70 | 90 |
+| IN.H HuC6261 | 142 | 130 | 140 |
+| OUT.H VRAM | 162 | 90 | 170 |
+| OUT.H VRAM, burst | 186 | 90 | 170 |
+| Two LD.W rows | 192 | 170 | 190 |
+| LD.H BIOS ROM | 121 | 110 | 120 |
+
+**Retail check (2026-11-29).** Queen of Queens on the default settings against the console capture of section 6, measured as in section 7. Seconds.
+
+| Load | Console | Before (11-28) | Now | Error |
+|---|---|---|---|---|
+| Disc A boot | 11.484 | 11.584 | 11.567 | +0.083 |
+| Disc B boot | 11.634 | 11.534 | 11.517 | -0.117 |
+| Disc A title to menu | 1.616 | 1.626 | 1.656 | +0.040 |
+| Disc B title to menu, 1st | 0.833 | 0.786 | 0.802 | -0.031 |
+| Disc B title to menu, 2nd | 0.883 | 0.785 | 0.803 | -0.080 |
+| Disc B Scenario start to intro | 2.533 | 2.448 | 2.434 | -0.099 |
+| Disc B intro end to select | 1.367 | 1.321 | 1.321 | -0.046 |
+| Disc A match load | 14.083 | 14.167 | 14.191 | +0.108 |
+| Disc B match load | 10.717 | 10.815 | 10.848 | +0.131 |
+
+The Disc A intro runs 124.126 s from NEC logo to title (console 124.216 s, before 124.093 s), and its largest scene-cut drift is 0.295 s (before 0.329 s). The Disc B Scenario intro plays in 23.987 s and 20.810 s (console 23.950 s and 20.883 s). Against the 2026-11-28 build with the same key presses, the Disc B scenario run (intro, VS screen, match load and about three minutes of the match) is 99.3% frame-identical. In the Disc A and Disc B menu-and-match runs the remaining differences are fade steps and the same move videos at shifted times, because the key presses land at different moments of the game. No picture is missing or wrong. With all seven settings at their stock values the build gives the same frames and drive commands as the 2026-11-28 build.
+
+**Not covered by a console figure.**
+
+- LD.B, LD.H, ST.B and ST.H to work RAM, MULU and DIVU.
+- VRAM writes spaced at other intervals, VRAM reads, HuC6261 writes and KING register writes other than KRAM data.
+- Sprite limits at horizontal settings other than the standard one, and the field flag during the display period.
+- The disc's flight tests still run the CPU faster than the console. These settings close about a quarter of that gap. The rest lies in costs D3 does not isolate.
+
+---
+
 ## Settings
 
 All in `mednafen.cfg`, no rebuild needed:
@@ -336,7 +387,7 @@ pcfx.ntsc.edge_lo      0–255      edge gate, no filtering below this contrast,
 pcfx.ntsc.edge_hi      0–255      edge gate, full filtering from this contrast, default 44
 ```
 
-Drive and CPU timing (section 6). Defaults are the calibrated values:
+Drive, CPU and video timing (sections 6 to 8). Defaults are the calibrated values:
 
 ```
 pcfx.cd_seek_model          1      1 console-measured seek times (section 7), 0 scaled PC Engine curve
@@ -359,6 +410,14 @@ pcfx.kbus_arbitration       1      1 a DMA and a RAINBOW transfer on one full ba
 pcfx.kbus_wait_clocks       34     kram_cost_model 0: clocks for a CPU KRAM access that waits
 pcfx.king_plane_table       1      1 shows KING planes only in combinations the manual lists
 pcfx.vdc_data_write_clocks  0      extra clocks per VDC data-port write
+pcfx.ram_wait_clocks        2      extra clocks per work RAM data access (section 8), stock 0
+pcfx.ram_row_clocks         2      clocks for a work RAM data access on a new DRAM row, stock 3
+pcfx.rom_wait_clocks        1      extra clocks per BIOS ROM data access, stock 0
+pcfx.vce_read_clocks        1      extra clocks per HuC6261 port read, stock 0
+pcfx.vdc_write_pace         15     clocks from a HuC6270 VRAM write until it takes the next, stock 0
+pcfx.muldiv_extra_clocks    1      extra clocks per MUL and DIV, stock 0
+pcfx.field_flag_blanking    1      HuC6261 field flag reads even in vertical blanking, stock 0
+pcfx.vdc_sm_sprite_limit    1      HuC6270 sprite limits in sprite modes SM 2 and SM 3, stock 0
 ```
 
 An older cfg may still hold `pcfx.cd_seek_scale 0.5` or `0.6`, `pcfx.vdc_data_write_clocks 36`, or `pcfx.king_io_clocks 14` (written by the 2026-11-28 build). Set them to the values above, or delete the lines so the defaults apply.
@@ -398,8 +457,12 @@ mednafen/src/pcfx/io-handler.inc      KRAM and VDC write costs
 mednafen/src/pcfx/mem-handler.inc     KRAM write cost
 mednafen/src/cdrom/scsicd.cpp         seek latency, drive read-ahead, reset and spin-down
 mednafen/src/hw_cpu/v810/v810_cpu.cpp, v810_cpu.h, v810_oploop.inc
-                                      V810 flag-use stall (PC-FX only)
+                                      V810 flag-use stall, MUL and DIV clocks (PC-FX only)
+mednafen/src/hw_video/huc6270/vdc.cpp, vdc.h
+                                      sprite limits in SM 2 and SM 3 (PC-FX only)
 ```
+
+Section 8 also changes `pcfx.cpp` (work RAM cost, VRAM write pace), `mem-handler.inc` (BIOS ROM cost), `io-handler.inc` (HuC6261 read cost) and `king.cpp` (field flag).
 
 Everything else is stock. `snes_ntsc` is `#include`d into `king.cpp` rather than compiled separately, so **no build-system change is needed** — the CI runs `configure` and `make` without `autoreconf`, and a `Makefile.am` edit would be silently ignored.
 

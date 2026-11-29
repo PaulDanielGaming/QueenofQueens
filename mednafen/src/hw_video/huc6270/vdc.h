@@ -64,6 +64,12 @@ class VDC
 	// Default false.
 	void SetUnlimitedSprites(const bool nospritelimit);
 
+	// Sprite patterns a line in sprite access modes SM 2 and SM 3 (MWR bits 2-3), off by default.  Measured on a real
+	// PC-FX, diagnostic disc D3 test 11 (60 fps capture, 2026-11-29): 8 patterns a line with SM 2 and 4 with SM 3, at
+	// HSR 0202H and HDR 041FH (e = HDE + HSW + HDS + 3 = 11, HuC6270 manual 2.4.1 (6), whose table gives e - 2 = 9 and
+	// (e - 2) / 2 = 4).  Applied only where e is 11; other horizontal settings keep 16, as before.
+	void SetSMSpriteLimits(const bool on);
+
 	// The VRAM size is specified in 16-bit words.  Default 65536.
 	// Reset() should be called after changing this setting, otherwise things may be broken.
 	void SetVRAMSize(const uint32 par_VRAM_size);
@@ -535,6 +541,7 @@ class VDC
 	uint32 userle; // User layer enable.
 	bool boundbox_enable;
 	bool unlimited_sprites;
+	bool sm_sprite_limits;	// see SetSMSpriteLimits()
 
 	int active_sprites;
 	SPRLE SpriteList[64 * 2]; // (see unlimited_sprites option, *2 to accommodate 32-pixel-width sprites ) //16];

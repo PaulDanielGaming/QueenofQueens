@@ -63,7 +63,7 @@ static uint8 MDFN_FASTCALL mem_rbyte(v810_timestamp_t &timestamp, uint32 A)
  else if(A >= 0xF0000000)	// BIOS ROM mirrored throughout 0xF0000000-0xFFFFFFFF, the "official" location
 				// is at 0xFFF00000(what about on a PC-FXGA??)
  {
-  timestamp += 2;
+  timestamp += 2 + (PCFX_V810.InstrFetch ? 0 : ROMWaitClocks);
   return(BIOSROM[A & 0xFFFFF]);
  }
  else if(A >= 0xE0000000 && A <= 0xE7FFFFFF && !(A & 1))
@@ -117,7 +117,7 @@ static uint16 MDFN_FASTCALL mem_rhword(v810_timestamp_t &timestamp, uint32 A)
  else if(A >= 0xF0000000)       // BIOS ROM mirrored throughout 0xF0000000-0xFFFFFFFF, the "official" location
                                 // is at 0xFFF00000
  {
-  timestamp += 2;
+  timestamp += 2 + (PCFX_V810.InstrFetch ? 0 : ROMWaitClocks);
   return MDFN_de16lsb<true>(&BIOSROM[A & 0xFFFFF]);
  }
  else if(A >= 0xA0000000 && A <= 0xA3FFFFFF)
@@ -319,11 +319,13 @@ static void MDFN_FASTCALL mem_whword(v810_timestamp_t &timestamp, uint32 A, uint
  }
  else if(A >= 0xB4000000 && A <= 0xB7FFFFFF)
  {
+  VDCWritePaceCheck(timestamp, 0);
   timestamp += 2;
   fx_vdc_chips[0]->Write16(1, V);
  }
  else if(A >= 0xB8000000 && A <= 0xBBFFFFFF)
  {
+  VDCWritePaceCheck(timestamp, 1);
   timestamp += 2;
   fx_vdc_chips[1]->Write16(1, V);
  }

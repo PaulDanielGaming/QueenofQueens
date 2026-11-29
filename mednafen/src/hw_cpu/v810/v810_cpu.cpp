@@ -228,6 +228,7 @@ INLINE uint32 V810::RDCACHE(v810_timestamp_t &timestamp, uint32 addr)
   if(!Cache[CI].data_valid[SBI])
   {
    timestamp += 2;       // or higher?  Penalty for cache miss seems to be higher than having cache disabled.
+   InstrFetch = true;
    if(MemReadBus32[addr >> 24])
     Cache[CI].data[SBI] = MemRead32(timestamp, addr & ~0x3);
    else
@@ -241,6 +242,7 @@ INLINE uint32 V810::RDCACHE(v810_timestamp_t &timestamp, uint32 addr)
 
     Cache[CI].data[SBI] = tmp;
    }
+   InstrFetch = false;
    Cache[CI].data_valid[SBI] = true;
   }
  }
@@ -249,6 +251,7 @@ INLINE uint32 V810::RDCACHE(v810_timestamp_t &timestamp, uint32 addr)
   Cache[CI].tag = addr >> 10;
 
   timestamp += 2;	// or higher?  Penalty for cache miss seems to be higher than having cache disabled.
+  InstrFetch = true;
   if(MemReadBus32[addr >> 24])
    Cache[CI].data[SBI] = MemRead32(timestamp, addr & ~0x3);
   else
@@ -262,6 +265,7 @@ INLINE uint32 V810::RDCACHE(v810_timestamp_t &timestamp, uint32 addr)
 
    Cache[CI].data[SBI] = tmp;
   }
+  InstrFetch = false;
   //Cache[CI].data[SBI] = MemRead32(timestamp, addr & ~0x3);
   Cache[CI].data_valid[SBI] = true;
   Cache[CI].data_valid[SBI ^ 1] = false;
@@ -291,7 +295,9 @@ INLINE uint16 V810::RDOP(v810_timestamp_t &timestamp, uint32 addr, uint32 meow)
  else
  {
   timestamp += meow; //++;
+  InstrFetch = true;
   ret = MemRead16(timestamp, addr);
+  InstrFetch = false;
  }
  return(ret);
 }

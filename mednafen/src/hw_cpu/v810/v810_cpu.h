@@ -230,6 +230,14 @@ class V810
  public:
  v810_timestamp_t v810_timestamp;	// Will never be less than 0.
 
+ // Set while the accurate-mode core fetches instructions through the memory read handlers (cache line fills and
+ // cache-off fetches), clear for data accesses; lets a system charge memory waits to data accesses alone.  The fast
+ // mode core does not fetch through the handlers.  Read by the PC-FX's handlers only.
+ bool InstrFetch = false;
+
+ // Clocks added to MUL and DIV (signed).  0 everywhere but the PC-FX, which sets it from pcfx.muldiv_extra_clocks.
+ uint32 MulDivExtraClocks = 0;
+
  private:
  v810_timestamp_t next_event_ts;
 

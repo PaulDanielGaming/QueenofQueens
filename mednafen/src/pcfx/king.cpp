@@ -910,11 +910,18 @@ static void DoRealDMA(uint8 db, bool store = true)
  king->DMATransferFlipFlop ^= 1;
 }
 
+static bool FieldFlagBlanking = false;
+
+void KING_SetFieldFlagBlanking(bool on)
+{
+ FieldFlagBlanking = on;
+}
+
 uint16 FXVCE_Read16(uint32 A)
 {
   // bit  4-0: Register number
   // bit 13-5: Raster counter
-  // bit 14: In interlace mode and when on odd fields set bit.
+  // bit 14: In interlace mode and when on odd fields set bit (clear in vertical blanking with pcfx.field_flag_blanking).
   // bit 15: "0" during blanking(h or v), "1" during active screen area
   //	Raster counter increments a few cycles after the start of hblank.
 
@@ -923,7 +930,10 @@ uint16 FXVCE_Read16(uint32 A)
 	uint16 fullret = 0;
 
 	fullret |= fx_vce.AR;
-	fullret |= fx_vce.odd_field ? 0x4000 : 0x0000;
+	// pcfx.field_flag_blanking: the field flag reads even in vertical blanking, as diagnostic disc D3 test 13 showed
+	// on a real PC-FX (read just after each vertical blanking interrupt, even in all 60 interlaced fields).
+	if(fx_vce.odd_field && !(FieldFlagBlanking && (fx_vce.raster_counter < 22 || fx_vce.raster_counter >= 262)))
+	 fullret |= 0x4000;
         fullret |= fx_vce.raster_counter << 5;
 
 	if(fx_vce.in_hblank || fx_vce.raster_counter < 22 || fx_vce.raster_counter == 262) 
