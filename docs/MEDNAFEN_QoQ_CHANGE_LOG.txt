@@ -1,14 +1,15 @@
 ================================================================
 Mednafen PC-FX : change log for the Queen of Queens build
                : Paul Daniel
-               : last updated 2026-11-29
+               : last updated 2026-11-30
 ================================================================
 
   Five improvements, across four files plus one added library,
   a timing calibration against real hardware and a set of
   console-measured drive, KING and K-BUS models (November
   2026), with CPU and video costs from a third diagnostic
-  disc. Everything else is stock.
+  disc and port, video and sound timing from a fourth.
+  Everything else is stock.
 
       1. confetti bar repair            rainbow.cpp
       2. CD seek latency between clips  scsicd.cpp + pcfx.cpp
@@ -26,13 +27,19 @@ Mednafen PC-FX : change log for the Queen of Queens build
          video timing                   pcfx.cpp, king.cpp,
                                         mem-handler.inc,
                                         io-handler.inc
+      9. console-measured port,         pcfx.cpp, king.cpp,
+         video and sound timing         king.h, io-handler.inc,
+                                        mem-handler.inc,
+                                        huc6270/vdc.*,
+                                        pce_psg/pce_psg.*,
+                                        soundbox.cpp
 
   The seek latency derives from David Shadoff's PC Engine CD
   work — it reuses the existing get_pce_cd_seek_ms model. Two
   of the calibration changes are ported from Sauce's PCFXemu
   (gameblabla), one resting on a hardware measurement by David
-  Shadoff. Section 8 has the details; section 9 covers item 7 and
-  section 10 item 8.
+  Shadoff. Section 8 has the details. Section 9 covers item 7,
+  section 10 item 8 and section 11 item 9.
 
 ================================================================
 1. rainbow.cpp — CONFETTI REPAIR                    (frozen v20)
@@ -609,6 +616,89 @@ Mednafen PC-FX : change log for the Queen of Queens build
     commands as the 2026-11-28 build.
 
 ================================================================
+11. CONSOLE-MEASURED PORT, VIDEO AND SOUND TIMING (Nov 30 2026)
+----------------------------------------------------------------
+  REFERENCE
+    Diagnostic disc D4, revision 3, run twice on the same PC-FX
+    (PC-FX Model B, new replacement laser), S-Video through a
+    RetroTINK 2X, captured at 60 fps (720x480) with sound,
+    file 2026-11-30 11-31-00. Result pages read by matching
+    each character cell against the disc's font. Sound
+    measured by FFT and RMS. Full findings:
+    docs/D4_CONSOLE.txt. Figures: README section 9.
+    D4's drive tests failed through a fault in the disc's own
+    SCSI code (REG.03 left at 00H in the status phase, no
+    REQUEST SENSE after the bus reset). Nothing about the
+    drive is changed here.
+
+  CHANGES (each with a setting, whose old value restores the
+  previous behaviour)
+    - KING port cost (pcfx.king_io_clocks 0, was 8). Every
+      video chip port reads in 7.24 clocks and writes in 5.71
+      on the console. 8 gave the KING ports 15.00 and 11.94.
+    - HuC6261 read cost (pcfx.vce_read_clocks 0, was 1).
+      Console 7.24, 1 gave 8.00, 0 gives 7.00.
+    - HuC6270 VRAM read pace (pcfx.vdc_read_pace 20, new;
+      pcfx.cpp, io-handler.inc, mem-handler.inc). A VRR read
+      waits until the chip has the next word, 20 clocks after
+      the previous VRR read or MARR write. Back to back
+      23.7-24.0 on the console, 7.0 stock.
+    - KRAM read cost table (pcfx.kram_cost_model 1; king.cpp).
+      9, 9, 9, 9, 18, 18, 18, 18, 75 extra clocks for 0 to 8
+      K-BUS cycles in use. Console 15.94-16.41 (0-3 cycles),
+      25.31-25.55 (4-7), 82.50 (8). Was interpolated.
+    - HuC6261 field flag (pcfx.field_flag_blanking 0, was 1).
+      The flag holds its field's value on every raster.
+    - Odd interlaced field 262 lines (pcfx.interlace_odd_262 1,
+      new; king.cpp). Picture mode 2 runs 263 lines in the
+      even field and 262 in the odd, as on the console.
+    - SATB DMA length (pcfx.satb_dma_clocks 1093, new;
+      huc6270/vdc.*, PC-FX only). End flag 4305-4320 clocks
+      after the start of vertical blanking on the console,
+      4020-4050 stock, 4320 now. The result line drops the
+      last digit (28 characters). Each figure is a multiple
+      of 15 clocks, which restores it. Stock 1024.
+    - PSG channel 2 waveform writes ignored while R09 is 80H
+      or more (pcfx.psg_lfo_write_block 1, new;
+      pce_psg/pce_psg.*, soundbox.cpp, PC-FX only). Hudson
+      C6230 2.2.2. The console's LFO pitches in D4 test 26
+      show the writes did not happen.
+    - PSG main volume and balance in even 3 dB steps
+      (pcfx.psg_volume_steps 1, new; PC-FX only). Hudson C6230
+      R01 and R05. The console's left channel steps 2.9-3.5
+      dB. Stock had 4.5 dB from 9 to 8 and 1.5 dB from 8 to 7.
+
+  HELD FOR DIAGNOSTIC DISC D5
+    RAM, ROM, MUL and DIV costs (D3 and D4 disagree, and the
+    cost depends on the instructions around the access).
+    KRAM and video register write costs (a write overlaps the
+    instructions after it). Floating point, MOVBSU, JMP [reg],
+    cache-off fetches, sprite limits away from 256 dots,
+    interrupt entry, KING status bit 14 after a bus reset and
+    the drive's handshake rules.
+
+  RESULT (Queen of Queens, default settings, seconds; spin-up
+  normalised to the console idle time; before = 2026-11-29)
+                             console  before   now      error
+    Disc A boot              11.484   11.567   11.567   +0.083
+    Disc B boot              11.634   11.517   11.500   -0.134
+    Disc A title to menu      1.616    1.656    1.656   +0.040
+    Disc B title to menu 1    0.833    0.802    0.802   -0.031
+    Disc B title to menu 2    0.883    0.803    0.802   -0.081
+    Disc B Scenario start     2.533    2.434    2.440   -0.093
+    Disc B intro end          1.367    1.321    1.320   -0.047
+    Disc A match load        14.083   14.191   14.191   +0.108
+    Disc B match load        10.717   10.848   10.848   +0.131
+    Disc A intro NEC to title 124.126 (console 124.216),
+    unchanged. Largest scene-cut drift 0.294 (was 0.295).
+    Disc B scenario run: 94.5% of the 2026-11-29 run's
+    pictures matched in order. The rest are the mode menu and
+    wrestler select, where the key presses land at other
+    moments. Toyota select screen from a saved state
+    pixel-identical. Linux and Windows builds clean apart
+    from the existing warnings.
+
+================================================================
 SETTINGS REFERENCE
 ----------------------------------------------------------------
   All live in mednafen.cfg, no rebuild needed.
@@ -630,7 +720,7 @@ SETTINGS REFERENCE
   pcfx.v810_flag_stall         1    flag-use stall, stock 0
   pcfx.kram_write_clocks       8    kram_cost_model 0: extra KRAM
                                     write clocks, stock 0
-  pcfx.king_io_clocks          8    extra clocks per KING port
+  pcfx.king_io_clocks          0    extra clocks per KING port
                                     access other than KRAM data
   pcfx.kram_cost_model         1    1 KRAM access by K-BUS cycles
                                     in use, 0 fixed charges
@@ -647,16 +737,27 @@ SETTINGS REFERENCE
                                     DRAM row, stock 3
   pcfx.rom_wait_clocks         1    extra BIOS ROM data clocks,
                                     stock 0
-  pcfx.vce_read_clocks         1    extra HuC6261 read clocks,
-                                    stock 0
+  pcfx.vce_read_clocks         0    extra HuC6261 read clocks
   pcfx.vdc_write_pace         15    clocks between HuC6270 VRAM
                                     writes, stock 0
+  pcfx.vdc_read_pace          20    clocks from a HuC6270 VRAM
+                                    read until the next word is
+                                    ready, stock 0
   pcfx.muldiv_extra_clocks     1    extra MUL and DIV clocks,
                                     stock 0
-  pcfx.field_flag_blanking     1    HuC6261 field flag 0 in
-                                    vertical blanking, stock 0
+  pcfx.field_flag_blanking     0    1 clears the HuC6261 field
+                                    flag in vertical blanking
+  pcfx.interlace_odd_262       1    odd interlaced field 262
+                                    lines, stock 0
   pcfx.vdc_sm_sprite_limit     1    HuC6270 SM 2 / SM 3 sprite
                                     limits, stock 0
+  pcfx.satb_dma_clocks      1093    HuC6270 clocks a SATB DMA
+                                    takes, stock 1024
+  pcfx.psg_lfo_write_block     1    PSG channel 2 waveform writes
+                                    ignored while R09 >= 80H,
+                                    stock 0
+  pcfx.psg_volume_steps        1    PSG main volume and balance
+                                    in even 3 dB steps, stock 0
   pcfx.chroma_gain       0.5-2.0    colour purity, 1.0 = BT.601,
                                     default 0.96
   pcfx.gamma             0.5-2.0    midtone depth, 1.0 = off,

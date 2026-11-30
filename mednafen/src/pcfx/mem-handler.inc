@@ -127,11 +127,13 @@ static uint16 MDFN_FASTCALL mem_rhword(v810_timestamp_t &timestamp, uint32 A)
  }
  else if(A >= 0xA4000000 && A <= 0xA7FFFFFF)
  {
+  VDCReadPaceCheck(timestamp, 0);
   timestamp += 4;
   return(fx_vdc_chips[0]->Read16(1));
  }
  else if(A >= 0xA8000000 && A <= 0xABFFFFFF)
  {
+  VDCReadPaceCheck(timestamp, 1);
   timestamp += 4;
   return(fx_vdc_chips[1]->Read16(1));
  }
@@ -321,12 +323,14 @@ static void MDFN_FASTCALL mem_whword(v810_timestamp_t &timestamp, uint32 A, uint
  {
   VDCWritePaceCheck(timestamp, 0);
   timestamp += 2;
+  VDCMARRWriteCheck(timestamp, 0);
   fx_vdc_chips[0]->Write16(1, V);
  }
  else if(A >= 0xB8000000 && A <= 0xBBFFFFFF)
  {
   VDCWritePaceCheck(timestamp, 1);
   timestamp += 2;
+  VDCMARRWriteCheck(timestamp, 1);
   fx_vdc_chips[1]->Write16(1, V);
  }
  else if(A >= 0xBC000000 && A <= 0xBFFFFFFF)

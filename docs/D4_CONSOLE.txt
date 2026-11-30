@@ -1,0 +1,395 @@
+D4 ON THE CONSOLE: FINDINGS
+Disc      Mednafen diagnostic disc D4, revision 3 (2026-11-30), as burned.
+
+METHOD
+  Console   PC-FX Model B. Its laser was replaced with a brand-new unit, never fitted to another
+            console.
+  Capture   S-Video from the console into a RetroTINK 2X line doubler, HDMI from the RetroTINK
+            into the capture card. No composite stage: luma and chroma stay separate from the
+            console to the RetroTINK. 720 x 480 at 60 frames a second, with sound. One file,
+            2026-11-30 11-31-00, 47 min 15 s, holding two runs.
+  Runs      Two runs of the disc on the same console. Run 1 starts at 0:18 of the file, run 2 at
+            24:33. Figures equal in both runs are the console baseline; figures that differ are
+            given as the range of the two.
+  Reading   Result pages read from the capture by matching each character cell against the
+            disc's own font, taken from Mednafen frames (all 277 result lines of each run
+            read, no unmatched character). Screens measured from frames (positions, colour
+            means); sound measured from the capture's audio (FFT, RMS levels).
+  Citation  Each test below gives the field counter F at the start of the test in run 1 and
+            run 2 (lower right of the screen; vertical blanking interrupts since the program
+            started).
+  Mednafen  PaulDanielGaming/QueenofQueens 108ce13: default settings, and the eight timing
+            settings at their stock values (pcfx.ram_wait_clocks 0, ram_row_clocks 3,
+            rom_wait_clocks 0, vce_read_clocks 0, vdc_write_pace 0, muldiv_extra_clocks 0,
+            field_flag_blanking 0, vdc_sm_sprite_limit 0). D4_MEDNAFEN_RESULTS_REV3.txt.
+
+SCOPE AND LIMITS
+  The changes in this build are the closest approximation of the PC-FX that the available test
+  hardware allows. All measurements come from one console, a PC-FX Model B with a new
+  replacement laser, captured over S-Video through a RetroTINK 2X at 60 frames a second. Each
+  change is tied to a capture or a diagnostic-disc measurement and is documented with its cause
+  and source. The testing is not exhaustive. The build improves on stock Mednafen in the areas
+  measured, and other behaviour of the hardware remains untested. Areas with no surviving
+  Hudson documentation, the HuC6271 above all, rest on retail-disc behaviour and captures.
+  Results on other consoles, drives and capture chains may differ.
+
+LAYOUT
+  Each test: Console (run 1 / run 2 where they differ), Mednafen (defaults / stock), Status.
+  CPU figures are clocks an instruction or access with the loop's own cost subtracted.
+
+OVERVIEW
+  Sections A (CPU, memory, ports), B (video) and D (PSG, clock) ran in both runs, the two runs
+  agreeing to within 1 clock on every CPU, port and video timing figure. Every CD drive
+  command failed (220 drive time-outs in each run), so tests 20-24, 27, 31, 32 and 34 have no
+  drive figures, and test 28 and the second phase of test 33 ran without their drive data.
+  The drive failure is a fault in D4's SCSI code, described under DRIVE FAILURE.
+
+A  CPU, MEMORY AND PORTS
+
+02  RAM LOAD/STORE (F 366 / 390)
+    Console   LD.B, LD.H, LD.W same row 2.23; ST same row 2.10-2.12; LD row miss 5.27-5.28;
+              ST row miss 4.77.
+    Mednafen  defaults: LD 4.06, ST 3.94, LD miss 6.06, ST miss 5.94. Stock: 2.07, 1.94, 5.06,
+              4.94.
+    Status    differs. Stock is within 0.2 clock of the console on back-to-back loads and
+              stores. The defaults (pcfx.ram_wait_clocks 2, ram_row_clocks 2, from D3) add
+              about 1.8 clocks. V810 manual table 5-11 note 1: an LD takes 2 clocks after
+              another LD and 3 alone.
+
+03  LOAD USE (F 666 / 691)
+    Console   LD.W + ADD using the result 4.33-4.34 a pair; LD.W + unrelated ADD 4.32-4.33;
+              LD.W chain (address from the previous load) 6.04.
+    Mednafen  defaults 6.00, 6.00, 4.06. Stock 4.00, 4.00, 2.06.
+    Status    differs. Pairs: stock within 0.35 clock, defaults 1.7 over. A load whose address
+              comes from the load before costs 6.04 on the console, 2.06 stock, 4.06 defaults.
+
+04  INSTRUCTIONS (F 902 / 931)
+    Console   ADD 1.00; SHL, SAR 1.06; SETF 1.07; MUL, MULU 13.06; DIV 38.06; DIVU 36.06;
+              Bcond taken 1.01, not taken 2.99; JMP [reg] 5.44; JAL + JMP [lp] 6.00; ADDF.S
+              22.06; MULF.S 26.06; DIVF.S 44.06; CVT.WS 8.06; CVT.SW 14.12; MOVBSU 32 bits
+              32.46-32.52.
+    Mednafen  defaults: SHL, SAR, SETF 1.00; MUL 14.00; DIV 39.00; MULU 13.00; DIVU 36.00;
+              JMP [reg] 3.00; ADDF.S 9.00; MULF.S 8.00; DIVF.S 44.00; CVT.WS 6.00; CVT.SW
+              9.00; MOVBSU 13.01. Stock as defaults except MUL 13.00, DIV 38.00, MOVBSU 6.97.
+    Status    differs. MUL and DIV match the V810 manual (13, 38) and stock. The defaults
+              (pcfx.muldiv_extra_clocks 1, from D3) add 1. ADDF.S, MULF.S, CVT.WS and CVT.SW
+              are within the manual's ranges (9-28, 8-30, 5-16, 9-14) but well above
+              Mednafen, which charges the minimum; D4 used one operand pair each. JMP [reg]
+              2.44 over. MOVBSU 2.5 times the defaults.
+
+05  CACHE OFF (F 1537 / 1531)
+    Console   loop alone 8.09; ADD bodies x1 2.05-2.11, x2 2.05, x4 1.52, x8 1.27, x16
+              1.14-1.15, x64 1.05; LD.W 6.36; MUL 13.11; loop with cache on 5.98-6.04.
+    Mednafen  loop 5.98; every ADD body 1.00; LD.W 4.06 (stock 2.06); MUL 14.00 (13.00).
+    Status    differs. With the cache off the console spends about 2.1 clocks more on each
+              loop turn (the branch target fetched again) and about 0.05 more an instruction;
+              Mednafen charges nothing for fetches with the cache off.
+
+06  BIOS ROM (F 1777 / 1772)
+    Console   LD.B, LD.H 4.26; LD.W 8.32.
+    Mednafen  defaults 5.06, 10.06 (pcfx.rom_wait_clocks 1, from D3). Stock 4.06, 8.06.
+    Status    differs. Stock is within 0.26 clock, the defaults 0.8 and 1.7 over.
+
+07  PORTS BY KIND (F 1957 / 1952)
+    Console   IN.H 7.24 from every video chip port (KING status, KING REG.30, HuC6261 status,
+              HuC6270 status); OUT.H 5.71 to every one (KING REG.30, HuC6261 R01, HuC6270
+              AR); KRAM data OUT 7.75-7.76, IN 16.45-16.46; HuC6270 VRR IN 23.99-24.00; gate
+              array ports (timer DWC, pad, ISR) IN 3.17-3.18; HuC6261 palette OUT.W 11.76-11.77.
+    Mednafen  KING IN 15.00, OUT 11.94 (pcfx.king_io_clocks 8, both columns); KRAM OUT 2.94,
+              IN 18.00; HuC6261 SR IN 8.00 (stock 7.00); HuC6261 and HuC6270 OUT 3.94;
+              HuC6270 SR IN 7.00; VRR IN 7.00; gate array 3.00; OUT.W 7.81.
+    Status    differs. The console charges one figure for every video chip read and one for
+              every write. Mednafen's KING port charge is twice the console's, its HuC6261 and
+              HuC6270 writes 1.8 clocks under, its KRAM write 4.8 under, its VRAM read 17
+              under.
+
+08  BLOCK COPY 4 KB (F 2258 / 2252), clocks a halfword
+    Console   RAM to RAM 6.83; RAM to KRAM 8.17; KRAM to RAM 20.94-20.95; RAM to HuC6270-B
+              VRAM 16.27.
+    Mednafen  defaults 6.50, 7.88, 21.88, 17.00. Stock 5.50, 5.87, 19.88, 6.88.
+    Status    the defaults are within 1 clock on every copy, stock 1.1 to 9.4 under.
+
+09  INTERRUPT ENTRY (F 2498 / 2492)
+    Console   to handler 86.25-87.18 clocks; handler + RETI 982983 (not a time, see Status).
+    Mednafen  defaults 38.43, 39.37; stock 34.68, 33.75.
+    Status    differs. The test reads the timer straight after the write that forces the
+              interrupt and expects the handler to have run first. On the console the handler
+              had not yet run at that read, so the difference wrapped through 65536 counts.
+              The forced interrupt is taken later on the console than in Mednafen: about 86
+              clocks from the timer read before the write to the handler's first timer read,
+              against 38.
+
+B  VIDEO
+
+10  VRAM WRITE SPACING (F 2661 / 2662), clocks for one OUT.H to VWR and its NOPs
+    Console   0-6 NOPs: display 15.5, blanking 15.7-15.9, burst 15.5, 7 MHz 17.3; 8 NOPs 15.9-
+              16.4; 12 NOPs 15.7-16.4; 16 NOPs 18.0-20.4; 24 NOPs 25.8-28.1. NOPs alone: 1 NOP
+              1.4, 24 NOPs 25.8-26.0.
+    Mednafen  defaults 16.4-17.1 for 0-12 NOPs, 19.0-19.2 at 16, 27.0-27.2 at 24 (the same at
+              7 MHz); NOPs alone 0.9 and 23.9. Stock 4.0 rising to 27.2.
+    Status    the defaults are within about 1.5 clocks at 5 MHz (pcfx.vdc_write_pace, from
+              D3). At 7 MHz the console is 0.7-0.9 slower than the defaults. A NOP costs about
+              1.07 clocks on the console.
+
+11  VRAM READ (F 3308 / 3299)
+    Console   VRR 23.7-23.9 (display, blanking, burst); SR 7.0.
+    Mednafen  VRR 6.8-7.3; SR 6.8-7.3.
+    Status    differs. A VRAM read through VRR costs 24 clocks on the console, 7 in Mednafen.
+
+12  HUC6270 DMA (F 3571 / 3572)
+    Console   VRAM-VRAM DMA of 2048 words with BG on: no end flag with the DCR interrupt enable
+              off (IE0) or on (IE1). Burst and SATB: end flag only with IE1. VRAM-VRAM burst
+              IE1: flag at raster 0, 75-90 clocks after the start of vertical blanking. SATB
+              IE1 and SATB burst IE1: flag at raster 3, 4305-4320 clocks.
+    Mednafen  the same flags. VRAM burst IE1: 45 clocks. SATB: raster 2, 4020-4050 clocks.
+    Status    differs. The SATB DMA ends about 280 clocks later on the console, the burst
+              VRAM-VRAM DMA 30-45 clocks later. The result line holds 28 characters and drops
+              the last digit of the clock figure. Each figure is a multiple of 15 clocks (one
+              timer count), which restores the last digit.
+
+13  SPRITE LIMITS (F 3845 / 3870), sprites shown on the line (counted from the capture)
+    Console   SM 0 / 1 / 2 / 3: 5 MHz 256 dots (R0B 041FH) 16 / 16 / 8 / 4; 5 MHz 192 dots
+              (0C17H) 16 / 16 / 16 / 8; 5 MHz 272 dots (0221H) 12 / 12 / 6 / 3; 7 MHz 344 dots
+              (042AH) 16 / 16 / 11 / 6. Both runs alike. OR flag: 0 of 30 fields with the
+              overflow interrupt enable off, 30 of 30 with it on, in every case.
+    Mednafen  defaults: 256 dots 16 / 16 / 8 / 4; every other case 16 in all four modes. OR
+              flag as the console.
+    Status    differs. The console's limit depends on the horizontal timing as well as the
+              access mode; Mednafen (pcfx.vdc_sm_sprite_limit, from D3) matches at 256 dots
+              only.
+
+14  FIELD FLAG, INTERLACE (F 7358 / 7352)
+    Console   even field: raster 0 display 0 O/E 0; raster 22 display 1 O/E 0; raster 262
+              display 0 O/E 0; last raster 262. Odd field: raster 0 display 0 O/E 1; raster
+              22 display 1 O/E 1; last raster 261.
+    Mednafen  defaults: odd field raster 0 O/E 0, raster 22 O/E 1, raster 262 O/E 0, last
+              raster 262. Stock: odd field O/E 1 throughout, last raster 262.
+    Status    differs. On the console the flag holds its field's value on every raster,
+              blanking included, and the odd field is one raster shorter (262 rasters, 0-261;
+              the even field 263, 0-262). Stock has the flag right and the odd field one raster
+              too long. The defaults (pcfx.field_flag_blanking 1, from D3) clear the flag in the
+              odd field's blanking, which the console does not. The odd field's display runs to
+              its last raster (261), so its vertical blanking falls in the even field that
+              follows. D3 read the flag just after the vertical blanking interrupt and so read 0
+              in every field.
+
+15  RASTER INTERRUPT (F 7597 / 7592)
+    Console   HuC6261 raster at handler entry: RCR 64 at 21, 65 at 22, 100 at 57, 183 at 140,
+              302 at 259; clocks from entry to the next raster change 120 (run 1), 135 (run
+              2); line 1364.92-1365.00 clocks.
+    Mednafen  same rasters; 60-75 clocks; line 1365.00-1365.07.
+    Status    rasters as Mednafen; 60 clocks more on the console from handler entry to the next
+              HuC6261 raster change.
+
+16  KING INTERRUPT SOURCE (F 7897 / 7892)
+    Console   ISR 0004, IMR 0037; KING status 400EH, 0000H; REG.53 0005, REG.44 0000; after
+              ADPCM, HuC6271 and SCSI DMA off: ISR 0004, status 4050H, 4040H, 400AH.
+    Mednafen  ISR 0000; status 000EH (then 0050H, 0040H, 000AH).
+    Status    differs. KING status bit 14 (SCSI block interrupt: bus reset or phase mismatch,
+              Hudson C6272_1; cleared by reading REG.07) is set on the console when the
+              program starts, and the KING request is pending in the interrupt controller
+              (ISR bit 2, masked). The PC-FX BIOS resets the SCSI bus just before it starts
+              the program (Mednafen trace, DRIVE FAILURE). Mednafen does not set the bit on a
+              bus reset.
+
+17  KRAM CYCLES (F 8136 / 8130), clocks a CPU KRAM access by BG CG fetches in the microprogram
+              (Hudson C6272_3 plane sets 0, 25, 15, 21, 4, 11, 8, 7, 2: 0 to 8 fetches)
+    Console   write: 0 fetches 7.97, 1 fetch 7.97, 2: 8.91-9.38, 3: 8.91-9.38, 4: 11.48,
+              5: 11.48-11.72, 6: 18.05-18.28, 7: 18.05-18.28, 8: 30.70-30.94.
+              read: 0 to 3 fetches 15.94-16.41, 4 to 7: 25.31-25.55, 8: 82.50.
+    Mednafen  write 2.81, 3.75, 4.92-5.16, 5.86, 7.73-7.97, 10.08, 11.72-11.95, 16.88, 21.80.
+              read 17.81, 18.75, 20.86-21.33, 25.78, 31.88-32.11, 37.97-38.20, 43.83, 57.89,
+              71.72-71.95.
+    Status    differs. The console's cost rises in steps (writes at 2, 4, 6 and 8 fetches;
+              reads at 4 and 8); Mednafen's rises at every fetch and differs by up to 32
+              clocks.
+
+18  REGISTER WRITE (F 8498 / 8492)
+    Console   5.71 for HuC6261 CPW, KING REG.12, KING REG.0F, HuC6270-B BXR.
+    Mednafen  KING 11.94, HuC6261 and HuC6270 3.94.
+    Status    differs, as test 07.
+
+19  PALETTE COLOUR (F 8678 / 8673), read from the capture
+    Console   Y 00H-FFH with U, V neutral: grey levels 15-16 to 230-231 in 16 even steps
+              (14.4 a step); U and V ramps and the bright blues in the same order and
+              direction as Mednafen.
+    Mednafen  0 to 255 in steps of 16-17.
+    Status    as Mednafen. The capture is in video range (16-235). Mapped to full range, the Y
+              ramp is within 4 levels of Mednafen. The RetroTINK and capture card decode
+              chroma with their own matrix, so the capture does not settle colour more finely.
+
+C  CD DRIVE: tests 20-24 (F 10017 / 10017 to F 52996 / 53022)
+    Console   every drive command failed in both runs; see DRIVE FAILURE.
+
+D  SOUND AND CLOCK
+
+25  PSG PITCH (F 52996 / 53022), from the capture's sound
+    Console   27.32, 54.62, 109.24, 218.48, 436.95-436.96, 873.91-873.92, 1747.82, 3495.64,
+              6991.41-6991.51, 13982.29-13982.57 Hz for F = FFFH to 008H; nothing above the
+              noise at 004H and 002H (27969 and 55938 Hz, above the capture's 24 kHz limit).
+              Level -20.5 dBFS to 1748 Hz, -21.1 at 3496, -22.6 at 6992, -35.8 to -36.0 at
+              13983.
+    Mednafen  the same pitches to 0.01 Hz; level flat (-22.3 dBFS) to 13983 Hz.
+    Status    pitch as Mednafen: both run 0.012 % under the nominal 7.16 MHz / (64 F),
+              matching a 7.15909 MHz clock (21.47727 MHz / 3). The console's output, through
+              the RetroTINK, falls 0.6 dB at 3.5 kHz, 2.1 dB at 7 kHz and 15.5 dB at 14 kHz;
+              which part of the chain does this is not separable from the capture.
+
+26  PSG LEVELS, NOISE, LFO (F 54137 / 54163), from the capture's sound
+    Console   main volume F to 1, left channel: 2.9-3.5 dB a step. Right channel: the same
+              steps to 8, then smaller (2.7 to 1.4 dB). At main volume 0 the 437 Hz tone is
+              still present, 48 dB under full on the left and 39 dB on the right (FFT, 30 dB
+              above the noise). Channel volume 1F to 01: 1.2-2.2 dB a step, 1.5 on average.
+              Left balance F to 1: 2.9-3.3 dB a step; at 0 the tone is 47 dB under full.
+              Noise R07 10H, 08H, 00H: band levels within 1 dB of Mednafen below 8 kHz, lower
+              above 8 kHz as in test 25. R07 1FH (undefined, C6230 7.2.8) 11.5 dB under the
+              other noise settings (Mednafen 4.8). LFO, channel 1 at F 100H: depth 1 465 Hz,
+              depth 2 578-583 Hz, depth 3 27.3 Hz, the same for R08 01H, 10H and 40H, no
+              vibrato.
+    Mednafen  main volume 3.0-3.1 dB a step except 9 to 8 (4.6) and 8 to 7 (1.5); silent at 0.
+              Channel volume 1.5-1.6 dB a step; silent at 0. Balance as main volume. LFO:
+              437-450 Hz at depth 1 and 2, 254-1311 Hz at depth 3, varying with R08.
+    Status    volume steps as Mednafen apart from main volume 9 to 7, where the console's steps
+              stay even. At volume 0 the console still passes the tone, about 40-48 dB under
+              full (C6230 7.2.5 gives the circuit's range as about 45 dB); Mednafen is silent.
+              Noise as Mednafen. LFO differs, and D4 caused it: the test wrote
+              channel 2's waveform while R09 held 80H, and Hudson C6230 2.2.2 states that
+              channel 2's waveform writes are blocked while R09 is 80H or more. The console's
+              pitches are exactly a modulation datum of 0 (F 100H less 16, 64 and 256: 466,
+              583 and 27.3 Hz), so channel 2's waveform was never written. Mednafen does not
+              block the writes and modulated with the sine. The LFO itself was not measured.
+
+27  ADPCM (F 56412 / 56415)
+    Console   ADPCM DATA READ FAILED (the tone was on the disc).
+
+28  MIXER (F 56654 / 56657)
+    Console   PSG alone as test 25; CD-DA and ADPCM silent (no drive data).
+
+29  FIELD LENGTH (F 57890 / 57886)
+    Console   357630.00 / 357629.92 clocks a field; 14305200 / 14305197 timer counts in 600
+              fields.
+    Mednafen  357631.97 / 357630.00.
+    Status    as Mednafen: 262 lines of 1365 clocks.
+
+E  PROJECT FX FEATURES
+
+30  HUC6270-B BYR (F 58731 / 58726)
+    Console   75 writes from the interrupt handler and 75 from the main loop, all at HuC6261
+              raster 0. Capture, every frame: each BYR value held exactly 4 fields, the band
+              shift equal in the top, middle and bottom thirds of the picture, no field with
+              lost top rows or bands restarting partway down, in both modes and both runs.
+    Mednafen  the same.
+    Status    as Mednafen.
+
+31  BG0 ROTATION (F 59726 / 59729)
+    Console   PICTURE READ FAILED (the picture was on the disc).
+
+32  RAINBOW HOLD (F 59966 / 59969)
+    Console   FRAME READ FAILED (the frame was on the disc).
+
+33  CELLOPHANE (F 60232 / 60228)
+    Console   phase 1 (backdrop) only. Left half, over the HuC6270-A tile: blended colour
+              falls step by step as 3A goes 7 to 0 (red channel 161, 132, 102, 76, 45, 17, 0,
+              0); 3A 4 3B 4 held: RGB 75, 158, 249; both runs within 1 level. Right half, over
+              the backdrop: the BG0 colour unblended at every step (187, 160, 249).
+    Mednafen  left (red) 176, 146, 115, 84, 54, 25, 0, 0; held RGB 84, 162, 255; right unblended
+              (207, 174, 255).
+    Status    as Mednafen within the capture's colour transfer. Phase 2 (over RAINBOW) did not
+              run.
+
+34  MODE SELECT (F 60776 / 60780)
+    Console   MS 00: COMMAND NOT TAKEN; MS 0F: COMMAND NOT TAKEN; every idle read ----; DRIVE
+              STALLS, WHOLE RUN 220 (both runs).
+
+DRIVE FAILURE
+  Console   Both runs alike. Every sector read failed (tests 20-23: every figure ----; WRONG
+            SECTOR READS 54 of 54 pairs in test 20, 4 of 4 in test 21). Each read took 2.0 s
+            whatever the seek distance (test 20: 253 fields for each pair of reads, of which 12
+            are the test's own waits). The CD-DA commands D8H, DAH and D9H reached the status
+            phase 1-2 ms after the last command byte; no CD-DA was heard (the capture's sound
+            stays at -66 to -72 dBFS through test 24). In test 23 the AHEAD read reached a
+            phase other than data in 1-2 ms after the command; SEQ120 and SEQ64, and both
+            MODE SELECTs in test 34, were not taken at all. 220 drive time-outs in each run.
+  BIOS      The KING register writes the PC-FX BIOS makes while it boots D4, traced in
+            Mednafen: SCSI registers cleared and the bus reset; then REQUEST SENSE (03H), TEST
+            UNIT READY, READ TOC (43H) three times, 44H and READ(10). For every command:
+            selection REG.00 84H, REG.01 01H, REG.01 05H, REG.01 00H once BSY is seen, with
+            no delays; REG.03 02H before the command bytes, 01H before data in (pseudo-DMA:
+            REG.02 02H and a REG.07 write), 03H before the status byte, 07H before the message
+            byte, 00H at bus free. A single bus reset (REG.01 80H, then 00H) just before the
+            program starts.
+  Hudson    C6272_1, REG.03 (SCSI target command register): after the target is selected,
+            when -MSG, -C/D and -I/O in the bus status change, the same value must also be
+            written to this register.
+  D4        liberis eris_low_scsi_command's sequence for selection and the command bytes
+            (REG.03 02H), then REG.03 00H, and the status, message and data-in handshakes
+            made with REG.03 still 00H (liberis eris_low_scsi_status and _data_in do the
+            same). A bus reset at the start of section C and after every time-out. No REQUEST
+            SENSE after a check condition.
+  Test      A copy of Mednafen for this test only (not for release), with two rules added:
+            the initiator's ACK reaches the drive only while REG.03 matches the bus phase, and
+            the drive answers every command but REQUEST SENSE and INQUIRY with check condition
+            (unit attention, sense key 6, ASC 29H) after a bus reset until REQUEST SENSE is
+            sent. D4 revision 3 run on it gives the console's figures: every read ----, WRONG
+            SECTOR READS 54 and 4, DRIVE STALLS 220, each read 2.0 s, the CD-DA commands taken
+            and nothing played. The lines that differ: SEQ120, SEQ64 and both MODE SELECTs,
+            each sent at once after a bus reset, are taken in the copy and not on the console.
+            The CD-DA commands reach status in 0 ms against 1-2. With the phase rule alone
+            (no unit attention) test 20 takes 473 s against the console's 242. Stock Mednafen
+            has neither rule, so D4 ran there.
+  Cause     As reproduced on the test copy: the bus reset at the start of section C leaves the
+            drive with a unit attention, and the first READ(10) is answered with check condition
+            in the status phase. D4 reads the status byte with REG.03 at 00H. The drive does not
+            see the acknowledge, the 2 s limit runs out and D4 resets the bus, which sets the
+            unit attention again. Every later command goes the same way. The drive and console
+            are not at fault.
+  Also      On the console a command sent at once after a bus reset is not taken. A command sent
+            0.1 s after the reset is taken (test 20, where each read follows the reset by 0.1 s,
+            against SEQ120, SEQ64 and MODE SELECT).
+
+D4 AGAINST THE MEDNAFEN SETTINGS (108ce13)
+  Closer to the console with the stock value than the default
+    pcfx.ram_wait_clocks 2 / ram_row_clocks 2   tests 02, 03, 05 (isolated loads and stores)
+    pcfx.rom_wait_clocks 1                      test 06
+    pcfx.muldiv_extra_clocks 1                  test 04
+    pcfx.vce_read_clocks 1                      test 07 (HuC6261 status 7.24: default 8.00,
+                                                stock 7.00)
+    pcfx.field_flag_blanking 1                  test 14
+  Closer with the default
+    pcfx.vdc_write_pace                         test 10
+    the RAM and KRAM defaults in copy loops     test 08
+  Neither matches
+    pcfx.king_io_clocks 8 (KING port IN 15.00, OUT 11.94; console 7.24, 5.71), HuC6261 and
+    HuC6270 writes (3.94; console 5.71), KRAM data write (2.94; console 7.75), VRAM read
+    through VRR (7.00; console 23.99), the KRAM cycle table (test 17), sprites per line away
+    from 256 dots (test 13), the odd interlaced field's length (test 14), SATB DMA end (test
+    12), interrupt entry (test 09), JMP [reg], floating point and MOVBSU (test 04), fetches
+    with the cache off (test 05), a load through a just-loaded pointer (test 03), KING status
+    bit 14 after a bus reset (test 16), the channel 2 waveform write block (test 26), the
+    REG.03 phase rule and unit attention (DRIVE FAILURE).
+  D3 against D4
+    D3's single-instruction figures (LD.W 5.1, MUL 14.0, DIV 39.0, LD.H ROM 6.1) were taken
+    with the instruction once in a loop with its branch. D4 times each instruction in a run of
+    16 and gives 2.23, 13.06, 38.06 and 4.26. The block copies of test 08, which mix loads,
+    stores and port writes in a loop, sit near the D3-based defaults. The cost of a load or
+    store depends on the instructions around it, which neither disc measured directly.
+
+NOT MEASURED BY D4
+  Every drive figure (seek times, idle and spin-up, read-ahead buffer, DMA pacing, CD-DA
+  start and sub-Q, MODE SELECT); ADPCM playback; KING BG0 rotation; the RAINBOW hold; the
+  cellophane over RAINBOW; the mixer with CD-DA and ADPCM; the LFO itself.
+
+FILES
+  In the findings package (D4_FINDINGS.zip), not in this repository:
+  res_console_run1.txt, res_console_run2.txt   result lines read from the capture
+  compare.txt                                  console runs and Mednafen side by side
+  bios_scsi_trace.log                          the BIOS's SCSI register writes (Mednafen)
+  res_strict_pu.txt                            D4 on the test-only Mednafen copy
+
+CHANGES MADE FROM THESE FINDINGS
+  See README section 9 and MEDNAFEN_QoQ_CHANGE_LOG.txt section 11. Changed: KING port
+  cost, HuC6261 read cost, HuC6270 VRAM read pace, KRAM read cost table, field flag and
+  odd interlaced field, SATB DMA length, PSG channel 2 write block and PSG volume steps.
+  Held for diagnostic disc D5: memory and write costs in context, floating point, MOVBSU,
+  JMP [reg], sprite limits away from 256 dots, interrupt entry, KING status bit 14 and
+  the drive rules.

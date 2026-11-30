@@ -8,6 +8,8 @@ Two of them are correctness bugs in Mednafen's PC-FX core that had gone unfound 
 >
 > The fixes themselves are not game-specific, with one exception. The grey block fix and the colour matrix correction are bugs in Mednafen's RAINBOW and KING code — they affect any PC-FX title using FMV or YUV graphics. The seek latency and the drive timing are general CD behaviour, fitted on this game's discs. The NTSC filter is a display option. **Only the confetti repair is shaped around this game**, because it is triggered by encoding defects in these particular video streams.
 >
+> The changes in this build are the closest approximation of the PC-FX that the available test hardware allows. All measurements come from one console, a PC-FX Model B with a new replacement laser, captured over S-Video through a RetroTINK 2X at 60 frames a second. Each change is tied to a capture or a diagnostic-disc measurement and is documented with its cause and source. The testing is not exhaustive. The build improves on stock Mednafen in the areas measured, and other behaviour of the hardware remains untested. Areas with no surviving Hudson documentation, the HuC6271 above all, rest on retail-disc behaviour and captures. Results on other consoles, drives and capture chains may differ.
+>
 > If you run other PC-FX titles with this build, reports are welcome. For comparison, `pcfx.ntsc off`, `pcfx.chroma_gain 1.0` and `pcfx.gamma 1.0` turn off the display options and leave plain BT.601 colour (stock Mednafen's analog matrix is not selectable). The stock value of each drive and CPU timing setting is listed under [Settings](#settings).
 
 **Patch:** [romhacking.net](https://www.romhacking.net/translations/7504/) · [archive.org](https://archive.org/details/pauldaniel-PCFX-english-translations)
@@ -25,9 +27,10 @@ Two of them are correctness bugs in Mednafen's PC-FX core that had gone unfound 
 6. [Hardware timing calibration](#6-hardware-timing-calibration) — drive and CPU timing against a 60 fps capture
 7. [Console-measured drive, KING and K-BUS timing](#7-console-measured-drive-king-and-k-bus-timing-2026-11-27) — diagnostic discs D1 and D2
 8. [Console-measured CPU and video timing](#8-console-measured-cpu-and-video-timing-2026-11-29) — diagnostic disc D3
-9. [Settings](#settings)
-10. [Files changed and building](#files-changed)
-11. [What was ruled out](#what-was-ruled-out)
+9. [Console-measured port, video and sound timing (2026-11-30)](#9-console-measured-port-video-and-sound-timing-2026-11-30), diagnostic disc D4
+10. [Settings](#settings)
+11. [Files changed and building](#files-changed)
+12. [What was ruled out](#what-was-ruled-out)
 
 ---
 
@@ -261,7 +264,7 @@ The figures in this section were read from 60 fps captures (720x480) of a real P
 
 **Seek model.** The seek delay of section 5 scales the PC Engine CD curve. That curve was never measured on a PC-FX and no pair of scales fits the console: the PC-FX drive's seek time rises much less with distance, and a read at the spot the head already sits on costs no seek. `pcfx.cd_seek_model 1`, now the default, keeps the PC Engine curve only as the measure of distance and takes the time from a table of console figures. The diagnostic disc gives the rows for short seeks and for seeks of 46,000 sectors and more. The rows in between (forward about 2,500 and 21,000 sectors, backward about 2,200 and 15,000) are fitted to the nine Queen of Queens load gaps of section 6, re-measured on 2026-11-28 with the drive log: every load within 0.10 s of the console (table below). `pcfx.cd_seek_model 0` is the scaled curve of sections 5 and 6 at its 2026-11-03 values.
 
-**KING port cost.** A loop that takes 131,072 bytes from the drive by CPU handshake runs in 260 and 262 fields on the console and in 204 to 213 with stock timing. The drive's own handshake cannot explain the gap, because DMA reads on the same console run at the drive's full rate. `pcfx.king_io_clocks` charges extra CPU clocks for each access to a KING port other than a KRAM data access. 14 gives 259 to 262 fields, matching that loop, but slows the Queen of Queens disc A boot load to 12.69 s (console 11.48 s): its loader reads a status port and a data port for every byte and falls behind the drive above 8. The default is 8, the largest value that keeps that load at console time. At 8 the diagnostic loop runs faster than on the console.
+**KING port cost.** A loop that takes 131,072 bytes from the drive by CPU handshake runs in 260 and 262 fields on the console and in 204 to 213 with stock timing. The drive's own handshake cannot explain the gap, because DMA reads on the same console run at the drive's full rate. `pcfx.king_io_clocks` charges extra CPU clocks for each access to a KING port other than a KRAM data access. 14 gives 259 to 262 fields, matching that loop, but slows the Queen of Queens disc A boot load to 12.69 s (console 11.48 s): its loader reads a status port and a data port for every byte and falls behind the drive above 8. The default is 8, the largest value that keeps that load at console time. At 8 the diagnostic loop runs faster than on the console. Section 9 sets it to 0 after diagnostic disc D4 timed the KING ports directly.
 
 | Drive test (fields) | Console | Before | Now |
 |---|---|---|---|
@@ -326,10 +329,10 @@ A third diagnostic disc, D3, ran on the same PC-FX, captured at 60 fps (720x480)
 
 - **Work RAM data access** (`pcfx.ram_wait_clocks` 2, `pcfx.ram_row_clocks` 2). LD.W from work RAM takes 5.1 clocks on the console against 3.0 stock, ST.W 3.0 against 1.0. Two LD.Ws 512 KB apart take 13.2 clocks a turn on the console and 13.0 with these values. Instruction fetches are not charged.
 - **BIOS ROM data access** (`pcfx.rom_wait_clocks` 1). LD.H from the ROM takes 6.1 clocks against 5.0.
-- **HuC6261 reads** (`pcfx.vce_read_clocks` 1). IN.H from the status port takes 8.2 clocks against 7.0.
+- **HuC6261 reads** (`pcfx.vce_read_clocks` 1). IN.H from the status port takes 8.2 clocks against 7.0. Section 9 returns it to 0.
 - **HuC6270 VRAM write pace** (`pcfx.vdc_write_pace` 15). Back-to-back OUT.H to VRAM takes 16.2 clocks a write on the console (18.6 in burst mode) against 9.0 stock. 15 gives 17.0. A write that comes later than that costs nothing extra. `pcfx.vdc_data_write_clocks` is separate and stays 0.
 - **MUL and DIV** (`pcfx.muldiv_extra_clocks` 1). MUL takes 14 clocks against 13, DIV 39 against 38. MULU and DIVU were not measured and are unchanged. The Virtual Boy core is unaffected.
-- **HuC6261 field flag** (`pcfx.field_flag_blanking` 1). In interlace the fields alternate on screen, but bit 14 of the status register, read just after each vertical blanking interrupt, was 0 in all 60 fields. The setting clears it outside lines 22 to 261. In the display period it reads as before, which D3 did not measure.
+- **HuC6261 field flag** (`pcfx.field_flag_blanking` 1). In interlace the fields alternate on screen, but bit 14 of the status register, read just after each vertical blanking interrupt, was 0 in all 60 fields. The setting clears it outside lines 22 to 261. In the display period it reads as before, which D3 did not measure. Section 9 returns it to 0 after D4 read the flag on every raster.
 - **HuC6270 sprite limits** (`pcfx.vdc_sm_sprite_limit` 1). 8 sprite patterns a line in sprite mode SM 2 and 4 in SM 3 at the standard 256-dot setting (HSR 0202H, HDR 041FH). Other horizontal settings keep 16. The PC Engine core is unaffected.
 
 | D3 test 03, figure printed by the disc | Console | Before | Now |
@@ -367,6 +370,62 @@ The Disc A intro runs 124.126 s from NEC logo to title (console 124.216 s, befor
 - Sprite limits at horizontal settings other than the standard one, and the field flag during the display period.
 - The disc's flight tests still run the CPU faster than the console. These settings close about a quarter of that gap. The rest lies in costs D3 does not isolate.
 
+## 9. Console-measured port, video and sound timing (2026-11-30)
+
+A fourth diagnostic disc, D4, ran twice on the same PC-FX, captured over S-Video through a RetroTINK 2X at 60 fps (720x480) with sound. It times each instruction and port access in runs of 16, reads the video chips raster by raster and measures the PSG from the capture's sound. The two runs agree to within 1 clock on every CPU, port and video timing figure. Its CD drive tests failed through a fault in the disc's own SCSI code, so D4 settles nothing about the drive. The full findings, with the cause of the drive failure, are in `docs/D4_CONSOLE.txt`.
+
+D4 times each port access back to back. A read holds the CPU until the data arrives, so its back-to-back time is its cost. A write can overlap the instructions after it, so this commit leaves write costs until D5 measures them in context. The changes in this commit:
+
+- **KING port cost** (`pcfx.king_io_clocks` 0, was 8). IN.H from every video chip port takes 7.24 clocks on the console and OUT.H 5.71, KING included. At 8 the KING ports cost 15.00 and 11.94. At 0 they cost 7.00 and 3.94, like the HuC6261 and HuC6270 ports. The earlier 8 stood in for the slow CPU handshake read of diagnostic disc D1 (section 7). D4 shows the port charge is not the cause of that.
+- **HuC6261 read cost** (`pcfx.vce_read_clocks` 0, was 1). IN.H from the status port takes 7.24 clocks, against 8.00 at 1 and 7.00 at 0. D3's 8.2 came from one read a loop turn.
+- **HuC6270 VRAM read pace** (`pcfx.vdc_read_pace` 20, new). Back-to-back IN.H from VRR takes 23.7 to 24.0 clocks on the console in display, blanking and burst mode, against 7.0 stock. A read of VRR, or a write of MARR, starts the fetch of the next word. A read that comes later than the pace costs nothing extra, as with `pcfx.vdc_write_pace`.
+- **KRAM reads by K-BUS cycles in use** (`pcfx.kram_cost_model` 1). The read cost now rises in the console's two steps: 15.94 to 16.41 clocks with 0 to 3 cycles of the bank in use, 25.31 to 25.55 with 4 to 7, 82.50 with 8. The earlier table rose at every cycle, interpolated between two D2 figures. The write table stays as D2 set it (see below).
+- **HuC6261 field flag** (`pcfx.field_flag_blanking` 0, was 1) and **odd interlaced field** (`pcfx.interlace_odd_262` 1, new). In interlace the flag holds its field's value on every raster, blanking included, as stock has it. The odd field is 262 rasters (0 to 261) and the even field 263 (0 to 262). Stock runs 263 in both. Because the odd field's display runs to its last raster, its vertical blanking interrupt falls in the even field that follows, which is why D3, reading the flag just after that interrupt, read 0 in every field.
+- **SATB DMA length** (`pcfx.satb_dma_clocks` 1093, new). The SATB DMA end flag comes 4305 to 4320 CPU clocks after the start of vertical blanking on the console and 4020 to 4050 stock, about 69 HuC6270 clocks later at the 5 MHz dot clock. 1024 is stock. The result line drops the last digit of the clock figure (28 characters a line), and each figure is a multiple of 15 clocks, which restores it.
+- **PSG channel 2 waveform write block** (`pcfx.psg_lfo_write_block` 1, new). Hudson C6230 2.2.2 states that channel 2's waveform cannot be written while R09 is 80H or more. D4 wrote it that way by mistake, and the console's channel 1 pitches (466, 583 and 27.3 Hz at depths 1, 2 and 3 for F 100H) are exactly those of a modulation datum of 0, so the writes did not happen. Stock took them.
+- **PSG volume steps** (`pcfx.psg_volume_steps` 1, new). Main volume and balance step about 3 dB on the console's left channel (2.9 to 3.5 dB), as Hudson C6230 gives for R01 and R05. Stock takes 4.5 dB from 9 to 8 and 1.5 dB from 8 to 7, a table measured on the PC Engine's HuC6280. The setting makes both of those steps 3 dB. On the right channel the console's main volume steps below 8 were smaller (2.7 to 1.4 dB), which the capture chain may account for.
+
+| D4 test, clocks unless stated | Console | Before (11-29) | Now |
+|---|---|---|---|
+| 07 KING status, IN.H | 7.24 | 15.00 | 7.00 |
+| 07 KING REG.30, OUT.H | 5.71 | 11.94 | 3.94 |
+| 07 HuC6261 status, IN.H | 7.24 | 8.00 | 7.00 |
+| 07 HuC6270 VRR, IN.H | 23.99 to 24.00 | 7.00 | 23.62 |
+| 11 HuC6270 VRR, display, blanking, burst | 23.7 to 23.9 | 7.0 to 7.3 | 23.2 to 23.4 |
+| 17 KRAM IN.H, 0 to 3 cycles in use | 15.94 to 16.41 | 17.81 to 25.78 | 15.94 to 16.17 |
+| 17 KRAM IN.H, 4 to 7 cycles in use | 25.31 to 25.55 | 31.88 to 57.89 | 25.08 |
+| 17 KRAM IN.H, 8 cycles in use | 82.50 | 71.72 to 71.95 | 82.27 |
+| 14 Interlace, odd field's last raster | 261 | 262 | 261 |
+| 14 Interlace, odd field's flag at raster 0 | 1 | 0 | 1 |
+| 12 SATB DMA end from vertical blanking | 4305 to 4320 | 4020 to 4050 | 4320 |
+| 26 LFO at depths 1, 2, 3 (Hz) | 465, 578 to 583, 27.3 | 437 to 438, 396 to 451, 254 to 1311 | 466.0, 582.6, 27.3 |
+| 26 Main volume 9 to 8, 8 to 7 (dB, left) | 3.0, 3.2 | 4.6, 1.5 | 3.0, 3.0 |
+
+The register writes stay at 3.94 against the console's 5.71 until D5 (below).
+
+**Retail check (2026-11-30).** Queen of Queens on the default settings against the console capture of section 6, measured as in section 7, with the key presses of the 2026-11-29 runs. Seconds.
+
+| Load | Console | Before (11-29) | Now | Error |
+|---|---|---|---|---|
+| Disc A boot | 11.484 | 11.567 | 11.567 | +0.083 |
+| Disc B boot | 11.634 | 11.517 | 11.500 | -0.134 |
+| Disc A title to menu | 1.616 | 1.656 | 1.656 | +0.040 |
+| Disc B title to menu, 1st | 0.833 | 0.802 | 0.802 | -0.031 |
+| Disc B title to menu, 2nd | 0.883 | 0.803 | 0.802 | -0.081 |
+| Disc B Scenario start to intro | 2.533 | 2.434 | 2.440 | -0.093 |
+| Disc B intro end to select | 1.367 | 1.321 | 1.320 | -0.047 |
+| Disc A match load | 14.083 | 14.191 | 14.191 | +0.108 |
+| Disc B match load | 10.717 | 10.848 | 10.848 | +0.131 |
+
+Every load is within 0.134 s of the console (before 0.131 s). The Disc B boot is 0.017 s shorter and no other load moved by more than 0.006 s. The Disc A intro runs 124.126 s from NEC logo to title (console 124.216 s), unchanged, and its largest scene-cut drift is 0.294 s (before 0.295 s). The Disc B scenario run matches 94.5% of the 2026-11-29 run's pictures in order. The unmatched stretches are the mode menu and the wrestler select, where the key presses land at other moments of those screens. The Toyota select screen restored from a saved state is pixel-identical to the 2026-11-29 build. Linux and Windows builds are clean apart from the existing warnings.
+
+**Held for diagnostic disc D5.** D3 and D4 disagree on the memory costs. D3 timed one instruction a loop turn and D4 a run of 16, and the cost of each access depends on the instructions around it. D5 times loads, stores, port reads and port writes in context. Until it runs, the following keep their D3 values or stay stock.
+
+- `pcfx.ram_wait_clocks`, `pcfx.ram_row_clocks`, `pcfx.rom_wait_clocks` and `pcfx.muldiv_extra_clocks`. D4's back-to-back loads and stores sit near stock, while its block copies (test 08) sit near the D3 values.
+- The write costs of KRAM data (back to back 7.97 clocks with no cycle in use on the console, 2.81 here) and of HuC6261, HuC6270 and KING registers (5.71 on the console, 3.94 here).
+- Floating point (ADDF.S 22.06, MULF.S 26.06, CVT.WS 8.06 and CVT.SW 14.12 clocks on the console, 6 to 9 here), MOVBSU (32.5 against 13.0), JMP [reg] (5.44 against 3.00) and the fetches with the cache off.
+- Sprites a line away from the 256-dot setting, interrupt entry, KING status bit 14 after a SCSI bus reset and the drive's handshake rules.
+
 ---
 
 ## Settings
@@ -387,7 +446,7 @@ pcfx.ntsc.edge_lo      0–255      edge gate, no filtering below this contrast,
 pcfx.ntsc.edge_hi      0–255      edge gate, full filtering from this contrast, default 44
 ```
 
-Drive, CPU and video timing (sections 6 to 8). Defaults are the calibrated values:
+Drive, CPU, video and sound timing (sections 6 to 9). Defaults are the calibrated values:
 
 ```
 pcfx.cd_seek_model          1      1 console-measured seek times (section 7), 0 scaled PC Engine curve
@@ -404,7 +463,7 @@ pcfx.cd_spinup_max_ms       3900   spin-up limit
 pcfx.cd_sector_scale        1.0    sector delivery scale
 pcfx.v810_flag_stall        1      V810 flag-use stall, stock 0
 pcfx.kram_write_clocks      8      extra clocks per KRAM data-port write, stock 0
-pcfx.king_io_clocks         8      extra clocks per KING port access other than a KRAM data access, stock 0
+pcfx.king_io_clocks         0      extra clocks per KING port access other than a KRAM data access (section 9)
 pcfx.kram_cost_model        1      1 KRAM access charged by K-BUS cycles in use (section 7), 0 fixed charges
 pcfx.kbus_arbitration       1      1 a DMA and a RAINBOW transfer on one full bank lose the DMA's data (section 7)
 pcfx.kbus_wait_clocks       34     kram_cost_model 0: clocks for a CPU KRAM access that waits
@@ -413,14 +472,19 @@ pcfx.vdc_data_write_clocks  0      extra clocks per VDC data-port write
 pcfx.ram_wait_clocks        2      extra clocks per work RAM data access (section 8), stock 0
 pcfx.ram_row_clocks         2      clocks for a work RAM data access on a new DRAM row, stock 3
 pcfx.rom_wait_clocks        1      extra clocks per BIOS ROM data access, stock 0
-pcfx.vce_read_clocks        1      extra clocks per HuC6261 port read, stock 0
+pcfx.vce_read_clocks        0      extra clocks per HuC6261 port read (section 9)
 pcfx.vdc_write_pace         15     clocks from a HuC6270 VRAM write until it takes the next, stock 0
+pcfx.vdc_read_pace          20     clocks from a HuC6270 VRAM read until the next word is ready (section 9), stock 0
 pcfx.muldiv_extra_clocks    1      extra clocks per MUL and DIV, stock 0
-pcfx.field_flag_blanking    1      HuC6261 field flag reads even in vertical blanking, stock 0
+pcfx.field_flag_blanking    0      1 clears the HuC6261 field flag in vertical blanking, which the console does not do (section 9)
+pcfx.interlace_odd_262      1      odd interlaced field 262 lines, even 263 (section 9), stock 0
 pcfx.vdc_sm_sprite_limit    1      HuC6270 sprite limits in sprite modes SM 2 and SM 3, stock 0
+pcfx.satb_dma_clocks        1372   HuC6270 clocks a SATB DMA takes (section 9), stock 1024
+pcfx.psg_lfo_write_block    1      PSG channel 2 waveform writes ignored while R09 is 80H or more, stock 0
+pcfx.psg_volume_steps       1      PSG main volume and balance in even 3 dB steps, stock 0
 ```
 
-An older cfg may still hold `pcfx.cd_seek_scale 0.5` or `0.6`, `pcfx.vdc_data_write_clocks 36`, or `pcfx.king_io_clocks 14` (written by the 2026-11-28 build). Set them to the values above, or delete the lines so the defaults apply.
+An older cfg may still hold `pcfx.cd_seek_scale 0.5` or `0.6`, `pcfx.vdc_data_write_clocks 36` or `pcfx.king_io_clocks 14` (written by the 2026-11-28 build). A cfg written by the 2026-11-29 build holds `pcfx.king_io_clocks 8`, `pcfx.vce_read_clocks 1` and `pcfx.field_flag_blanking 1`. Set them to the values above, or delete the lines so the defaults apply.
 
 Test logs, set in the environment rather than the cfg: `PCFX_DRIVE_LOG=1` prints one line per drive command, reset and read (seek, reset delay, spin-up and idle time charged); `PCFX_LUMA_LOG=1` prints the mean brightness of each frame; `PCFX_PLANE_LOG=1` prints the KING microprogram, RAINBOW and bank state on each change. All three print to standard error.
 
@@ -464,6 +528,8 @@ mednafen/src/hw_video/huc6270/vdc.cpp, vdc.h
 
 Section 8 also changes `pcfx.cpp` (work RAM cost, VRAM write pace), `mem-handler.inc` (BIOS ROM cost), `io-handler.inc` (HuC6261 read cost) and `king.cpp` (field flag).
 
+Section 9 changes `pcfx.cpp`, `io-handler.inc` and `mem-handler.inc` (VRAM read pace, settings), `king.cpp` and `king.h` (KRAM read table, odd interlaced field), `huc6270/vdc.cpp` and `vdc.h` (SATB DMA length, PC-FX only), `hw_sound/pce_psg/pce_psg.cpp` and `pce_psg.h` (channel 2 write block, volume steps, PC-FX only) and `soundbox.cpp`.
+
 Everything else is stock. `snes_ntsc` is `#include`d into `king.cpp` rather than compiled separately, so **no build-system change is needed** — the CI runs `configure` and `make` without `autoreconf`, and a `Makefile.am` edit would be silently ignored.
 
 Build exactly as upstream: see `README_linux_compile.md`, `README_Windows_compile.md`, `README_macOS_compile.md`. `build_windows.sh` cross-compiles the Windows binary on Linux using the same Fedora container recipe the CI uses.
@@ -487,6 +553,7 @@ Recorded so nobody re-treads it.
 ## Documentation
 
 - `docs/MEDNAFEN_QoQ_CHANGE_LOG.txt` — the full record: every fix, every measurement, every rejected approach
+- `docs/D4_CONSOLE.txt`, diagnostic disc D4 on the console with every figure beside Mednafen's and the cause of its drive failure
 - `docs/PCFX_QoQ_HARDWARE_CALIBRATION_REPORT.txt` — the timing calibration against the hardware capture: method, fits, final checks
 - `docs/RAINBOW_trailing_rescale_bug.txt` — the grey block bug written up for other developers
 - `docs/RAINBOW_probe_howto.txt` — reproduce the grey block finding from any build in ten minutes

@@ -148,6 +148,12 @@ class PCE_PSG
 
 	void SetChanEnableMask(uint64 mask);
 
+	// HuC6230 (PC-FX) behaviour, both off by default.
+	// Channel 2 waveform writes ignored while R09 bit 7 is set: Hudson C6230 2.2.2.
+	void SetLFOWriteBlock(bool on) { lfo_write_block = on; }
+	// Main volume and balance in even steps of about 3 dB: Hudson C6230 R01 and R05.
+	void SetEvenVolumeSteps(bool on) { even_volume_steps = on; vol_pending = true; }
+
 	void PeekWave(const unsigned int ch, uint32 Address, uint32 Length, uint8 *Buffer);
 	void PokeWave(const unsigned int ch, uint32 Address, uint32 Length, const uint8 *Buffer);
 
@@ -170,6 +176,9 @@ class PCE_PSG
 	void RecalcFreqCache(int chnum);
 	void RecalcNoiseFreqCache(int chnum);
 	void RunChannel(int chc, int32 timestamp, bool LFO_On);
+
+        bool lfo_write_block = false;
+        bool even_volume_steps = false;
 
         uint8 select;               /* Selected channel (0-5) */
         uint8 globalbalance;        /* Global sound balance */

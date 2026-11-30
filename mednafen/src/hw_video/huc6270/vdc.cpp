@@ -664,7 +664,7 @@ int32 VDC::Run(int32 clocks, uint16 *pixels, bool skip)
     {
         SATBPending = 0;
 
-        sat_dma_counter = 1024;
+        sat_dma_counter = sat_dma_clocks;
 
         if(DVSSR > (VRAM_Size - 0x100))
          VDC_UNDEFINED("Unmapped VRAM DVSSR DMA read");
@@ -1845,6 +1845,7 @@ VDC::VDC()
 {
  SetUnlimitedSprites(false);
  SetSMSpriteLimits(false);
+ SetSATDMAClocks(1024);
  SetVRAMSize(65536);
  userle = ~0;
  boundbox_enable = false;
@@ -1864,6 +1865,11 @@ void VDC::SetUnlimitedSprites(const bool nospritelimit)
 void VDC::SetSMSpriteLimits(const bool on)
 {
  sm_sprite_limits = on;
+}
+
+void VDC::SetSATDMAClocks(const int32 clocks)
+{
+ sat_dma_clocks = clocks;
 }
 
 void VDC::SetVRAMSize(const uint32 par_VRAM_Size)

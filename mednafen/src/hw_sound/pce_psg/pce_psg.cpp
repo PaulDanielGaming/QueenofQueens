@@ -64,6 +64,15 @@ static const int scale_tab[] =
         0x10, 0x13, 0x15, 0x17, 0x19, 0x1B, 0x1D, 0x1F
 };
 
+// HuC6230 (PC-FX), with SetEvenVolumeSteps(): 8 is 0x11, so 9 to 8 and 8 to 7 are 2 units (about 3 dB) as every other
+// step.  Diagnostic disc D4 test 26 on a real PC-FX (60 fps capture, 2026-11-30): main volume and balance steps 2.9 to
+// 3.5 dB on the left channel; scale_tab gives 4.5 dB from 9 to 8 and 1.5 dB from 8 to 7.
+static const int scale_tab_even[] = 
+{
+        0x00, 0x03, 0x05, 0x07, 0x09, 0x0B, 0x0D, 0x0F,
+        0x11, 0x13, 0x15, 0x17, 0x19, 0x1B, 0x1D, 0x1F
+};
+
 #define CLOCK_LFSR(lfsr) { unsigned int newbit = ((lfsr >> 0) ^ (lfsr >> 1) ^ (lfsr >> 11) ^ (lfsr >> 12) ^ (lfsr >> 17)) & 1; lfsr = (lfsr >> 1) | (newbit << 17); }
 
 static const int16 Phase_Filter[2][7] =
@@ -459,8 +468,9 @@ int32 PCE_PSG::GetVL(const int chnum, const int lr)
 {
      psg_channel *ch = &channel[chnum];
 
-     const int gbal = 0x1F - scale_tab[(globalbalance >> (lr ? 0 : 4)) & 0xF];
-     const int bal = 0x1F - scale_tab[(ch->balance >> (lr ? 0 : 4)) & 0xF];
+     const int* st = even_volume_steps ? scale_tab_even : scale_tab;
+     const int gbal = 0x1F - st[(globalbalance >> (lr ? 0 : 4)) & 0xF];
+     const int bal = 0x1F - st[(ch->balance >> (lr ? 0 : 4)) & 0xF];
      const int al = 0x1F - (ch->control & 0x1F);
      int vol_reduction;
 
@@ -550,6 +560,10 @@ void PCE_PSG::Write(int32 timestamp, uint8 A, uint8 V)
         case 0x06: /* Channel waveform data */
             if(select > 5) return; // no more than 6 channels, silly game.
             V &= 0x1F;
+
+            // HuC6230: channel 2's waveform is not written while the LFO is held (R09 bit 7).
+            if(lfo_write_block && select == 1 && (lfoctrl & 0x80) && !(ch->control & 0x40))
+             break;
 
             if(!(ch->control & 0x40))
 	    {

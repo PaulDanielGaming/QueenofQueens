@@ -346,6 +346,8 @@ void SoundBox_Init(bool arg_EmulateBuggyCodec, bool arg_ResetAntiClickEnabled)
     }
 
     pce_psg = new PCE_PSG(FXsbuf[0]->Buf(), FXsbuf[1]->Buf(), PCE_PSG::REVISION_HUC6280A);
+    pce_psg->SetLFOWriteBlock(MDFN_GetSettingB("pcfx.psg_lfo_write_block"));
+    pce_psg->SetEvenVolumeSteps(MDFN_GetSettingB("pcfx.psg_volume_steps"));
 
     for (int x = 0; x < 6; x++)
     {

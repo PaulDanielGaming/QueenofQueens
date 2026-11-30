@@ -827,12 +827,18 @@ static INLINE unsigned KBus_BankCycles(uint32 A)
 }
 
 // pcfx.kram_cost_model 1: CPU clocks for a KRAM data-port access by the cycles in use in
-// the bank accessed, relative to the stock charge.  Console figures (diagnostic disc D2,
-// tests 31 and 32, nanoseconds an access in a dense loop): write 379 (0 cycles), 463 (2),
-// 583-588 (4), 797 (6), 1259-1288 (8); read 1139 (0), 3644 (8).  Odd counts and the read
-// values between 0 and 8 are interpolated: UNPROVEN ON HARDWARE.
+// the bank accessed, relative to the stock charge.
+// Writes: diagnostic disc D2, tests 31 and 32 (nanoseconds an access in a dense loop): 379 (0
+// cycles), 463 (2), 583-588 (4), 797 (6), 1259-1288 (8); odd counts interpolated.  D4 test 17
+// timed back-to-back writes higher (7.97 clocks at 0 and 1 cycles, 9.1 at 2 and 3, 11.5 at 4
+// and 5, 18.2 at 6 and 7, 30.8 at 8), while D4's copy loop (test 08, RAM to KRAM 8.17 a
+// halfword) sits on this table: the write overlaps the instructions after it.  Kept until the
+// overlap is measured (diagnostic disc D5).
+// Reads: diagnostic disc D4 test 17 on a real PC-FX (60 fps capture at 720x480, 2026-11-30),
+// back-to-back IN.H by BG CG fetches in the bank: 15.94-16.41 clocks with 0 to 3 cycles in use,
+// 25.31-25.55 with 4 to 7, 82.50 with 8; the cost rises in two steps, not at every cycle.
 static const int8 KRAMWriteByCycles[9] = { -1, 0, 1, 2, 4, 6, 8, 13, 18 };
-static const uint8 KRAMReadByCycles[9] = { 11, 12, 14, 19, 25, 31, 37, 51, 65 };
+static const uint8 KRAMReadByCycles[9] = { 9, 9, 9, 9, 18, 18, 18, 18, 75 };
 
 // The HuC6271's film fetches come from KRAM over the K-BUS.  True when a RAINBOW transfer
 // is enabled, it reads the bank a SCSI DMA is writing, and every cycle of that bank is
@@ -911,6 +917,12 @@ static void DoRealDMA(uint8 db, bool store = true)
 }
 
 static bool FieldFlagBlanking = false;
+static bool InterlaceOdd262 = false;
+
+void KING_SetInterlaceOdd262(bool on)
+{
+ InterlaceOdd262 = on;
+}
 
 void KING_SetFieldFlagBlanking(bool on)
 {
@@ -922,6 +934,7 @@ uint16 FXVCE_Read16(uint32 A)
   // bit  4-0: Register number
   // bit 13-5: Raster counter
   // bit 14: In interlace mode and when on odd fields set bit (clear in vertical blanking with pcfx.field_flag_blanking).
+  //	A real PC-FX holds the field's value on every raster, blanking included (diagnostic disc D4 test 14).
   // bit 15: "0" during blanking(h or v), "1" during active screen area
   //	Raster counter increments a few cycles after the start of hblank.
 
@@ -930,8 +943,9 @@ uint16 FXVCE_Read16(uint32 A)
 	uint16 fullret = 0;
 
 	fullret |= fx_vce.AR;
-	// pcfx.field_flag_blanking: the field flag reads even in vertical blanking, as diagnostic disc D3 test 13 showed
-	// on a real PC-FX (read just after each vertical blanking interrupt, even in all 60 interlaced fields).
+	// pcfx.field_flag_blanking (default off): clears the field flag in vertical blanking.  Diagnostic disc D3 test 13
+	// read even just after each vertical blanking interrupt; D4 test 14 showed that interrupt falls in the even field
+	// for both fields, and the flag itself holds on every raster.
 	if(fx_vce.odd_field && !(FieldFlagBlanking && (fx_vce.raster_counter < 22 || fx_vce.raster_counter >= 262)))
 	 fullret |= 0x4000;
         fullret |= fx_vce.raster_counter << 5;
@@ -3633,7 +3647,14 @@ static void MDFN_FASTCALL KING_RunGfx(int32 clocks)
 			break;
 
     case HPHASE_HBLANK_PART3:
-			fx_vce.raster_counter = (fx_vce.raster_counter + 1) % ((fx_vce.picture_mode & 0x1) ? 262 : 263); //lines_per_frame;
+			{
+			 // pcfx.interlace_odd_262: in interlace (picture mode 2) the odd field is 262 lines, the even 263, as on a
+			 // real PC-FX (diagnostic disc D4 test 14, 2026-11-30).
+			 unsigned lines = (fx_vce.picture_mode & 0x1) ? 262 : 263;
+			 if(InterlaceOdd262 && (fx_vce.picture_mode & 0x3) == 0x2 && fx_vce.odd_field)
+			  lines = 262;
+			 fx_vce.raster_counter = (fx_vce.raster_counter + 1) % lines;
+			}
 			DebugHSyncFlag = true;
 
                         if(fx_vce.raster_counter == 0)

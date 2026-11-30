@@ -70,6 +70,11 @@ class VDC
 	// (e - 2) / 2 = 4).  Applied only where e is 11; other horizontal settings keep 16, as before.
 	void SetSMSpriteLimits(const bool on);
 
+	// HuC6270 clocks a SATB DMA takes.  Default 1024.  Measured on a real PC-FX, diagnostic disc D4 test 12 (60 fps
+	// capture, 2026-11-30): the end flag about 277 CPU clocks later than with 1024, 69 HuC6270 clocks at the 5 MHz dot
+	// clock (1093).
+	void SetSATDMAClocks(const int32 clocks);
+
 	// The VRAM size is specified in 16-bit words.  Default 65536.
 	// Reset() should be called after changing this setting, otherwise things may be broken.
 	void SetVRAMSize(const uint32 par_VRAM_size);
@@ -542,6 +547,7 @@ class VDC
 	bool boundbox_enable;
 	bool unlimited_sprites;
 	bool sm_sprite_limits;	// see SetSMSpriteLimits()
+	int32 sat_dma_clocks;	// see SetSATDMAClocks()
 
 	int active_sprites;
 	SPRLE SpriteList[64 * 2]; // (see unlimited_sprites option, *2 to accommodate 32-pixel-width sprites ) //16];

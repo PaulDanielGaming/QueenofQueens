@@ -86,6 +86,7 @@ uint32 KING_IOExtraClocks(void);
 void KING_SetKBusArbitration(bool on, uint32 wait_clocks);
 void KING_SetPlaneTableStrict(bool on);
 void KING_SetFieldFlagBlanking(bool on);
+void KING_SetInterlaceOdd262(bool on);
 void KING_Init(void) MDFN_COLD;
 void KING_Close(void) MDFN_COLD;
 void KING_Reset(const v810_timestamp_t timestamp) MDFN_COLD;

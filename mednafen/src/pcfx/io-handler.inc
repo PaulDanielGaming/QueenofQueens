@@ -17,6 +17,8 @@ static uint8 MDFN_FASTCALL port_rbyte(v810_timestamp_t &timestamp, uint32 A)
  }
  else if(A >= 0x400 && A <= 0x5FF) // 0x400-0x4FF: VDC-A ; 0x500-0x5FF: VDC-B
  {
+  if(A & 4)
+   VDCReadPaceCheck(timestamp, (A >> 8) & 0x1);
   timestamp += 4;
   return(fx_vdc_chips[(A >> 8) & 0x1]->Read16((A & 4) >> 2));
  }
@@ -88,6 +90,8 @@ static uint16 MDFN_FASTCALL port_rhword(v810_timestamp_t &timestamp, uint32 A)
  }
  else if(A >= 0x400 && A <= 0x5FF) // 0x400-0x4FF: VDC-A ; 0x500-0x5FF: VDC-B
  {
+  if(A & 4)
+   VDCReadPaceCheck(timestamp, (A >> 8) & 0x1);
   timestamp += 4;
   return(fx_vdc_chips[(A >> 8) & 0x1]->Read16((A & 4) >> 2));
  }
@@ -164,6 +168,8 @@ static void MDFN_FASTCALL port_wbyte(v810_timestamp_t &timestamp, uint32 A, uint
 
    if(!(A & 4))
     Last_VDC_AR[(A >> 8) & 0x1] = V;
+   else
+    VDCMARRWriteCheck(timestamp, (A >> 8) & 0x1);
 
    fx_vdc_chips[(A >> 8) & 0x1]->Write16((A & 4) >> 2, V);
   }
@@ -238,6 +244,8 @@ static void MDFN_FASTCALL port_whword(v810_timestamp_t &timestamp, uint32 A, uin
 
    if(!(A & 4))
     Last_VDC_AR[(A >> 8) & 0x1] = V;
+   else
+    VDCMARRWriteCheck(timestamp, (A >> 8) & 0x1);
 
    fx_vdc_chips[(A >> 8) & 0x1]->Write16((A & 4) >> 2, V);
   }
