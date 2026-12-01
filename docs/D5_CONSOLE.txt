@@ -1,0 +1,385 @@
+D5 ON THE CONSOLE: FINDINGS
+Disc      Mednafen diagnostic disc D5, revision 1 (2026-11-30), as burned.
+
+METHOD
+  Console   PC-FX Model B, the console used for D1 to D4. Its laser was replaced with a
+            brand-new unit, never fitted to another console.
+  Capture   S-Video from the console into a RetroTINK 2X line doubler, HDMI from the RetroTINK
+            into the capture card. 720 x 480 at 60 frames a second, with sound. One file,
+            33 min 13 s, holding two runs.
+  Runs      Two runs of the disc on the same console. Run 1 starts at 0:22 of the file, run 2
+            at 17:11. Each measurement is also taken twice inside a run (two passes or two
+            sweeps). Figures equal in both runs are the console baseline. Figures that differ
+            are given as the range of the two.
+  Reading   Result pages read from the capture by matching each character cell against the
+            disc's own font (all 211 result lines of each run read). Screens measured from
+            frames (sprite counts, pictures). Sound measured from the capture's audio (FFT,
+            RMS levels).
+  Citation  Each test below gives the field counter F at the start of the test in run 1 and
+            run 2 (lower right of the screen, vertical blanking interrupts since the program
+            started).
+  Mednafen  Before: PaulDanielGaming/QueenofQueens 573d112 (the D4 changes). Now: the build
+            these findings produced, default settings. Before is the new build with its new
+            settings at their old values (pcfx.fpu_operand_timing 0, movbsu_timing 0,
+            irq_entry_clocks 0, king_rst_irq 0, cd_reset_unit_attention 0, cd_ahead_sectors 0,
+            psg_gain_db 0, vdc_sm_sprite_limit 0), which runs as 573d112 apart from the
+            sprite rule (see 06). D5_MEDNAFEN_RESULTS.txt in the findings package.
+
+SCOPE AND LIMITS
+  The changes in this build are the closest approximation of the PC-FX that the available test
+  hardware allows. All measurements come from one console, a PC-FX Model B with a new
+  replacement laser, captured over S-Video through a RetroTINK 2X at 60 frames a second. Each
+  change is tied to a capture or a diagnostic-disc measurement and is documented with its cause
+  and source. The testing is not exhaustive. The build improves on stock Mednafen in the areas
+  measured, and other behaviour of the hardware remains untested. Areas with no surviving
+  Hudson documentation, the HuC6271 above all, rest on retail-disc behaviour and captures.
+  Results on other consoles, drives and capture chains may differ.
+
+LAYOUT
+  Each test: Console (run 1 / run 2 where they differ), Mednafen (before / now), Status.
+  CPU figures are clocks for the instruction or group named, with the loop's own cost
+  subtracted. Drive figures are ms from the last command byte to the data-in phase unless
+  stated.
+
+OVERVIEW
+  Every test ran in both runs, the drive tests included. D5's SCSI code follows the PC-FX
+  BIOS's own sequence and sends REQUEST SENSE after every check condition, and every drive
+  test returned its figures. The two runs agree to within 0.2 clock on every instruction
+  figure (tests 02-04) and to within 2.8 clocks on the interrupt figures (test 05). They give
+  the same sprite counts, ADPCM times and drive check lines. The drive's seek times vary
+  from read to read by up to a few hundred ms, as in D1. Run 1 reached the result pages at
+  F 42970, run 2 at F 43643.
+
+A  CPU
+
+02  LOADS, STORES IN CONTEXT (F 361 / 372), clocks for the group (NOP 1 clock)
+    Console   LD.W + 1 NOP 4.32-4.33, + 2 NOPs 5.37-5.38, + 4 NOPs 7.38; ST.W + 1 NOP
+              2.67-2.68, + 2 NOPs 3.30-3.31, + 4 NOPs 5.32; LD then ST 7.03-7.05; ST then LD
+              7.38-7.39; LD then a taken branch 4.71-4.72; MUL then LD 14.25; MUL 13.13; LD
+              rows 512 KB apart + 4 NOPs 10.38-10.39; ST rows apart + 4 NOPs 5.35-5.36; D3's
+              form (one LD.W a loop turn) 5.16-5.21; IN.H KING status + 2 NOPs 9.38; OUT.H
+              HuC6270-B AR + 2 NOPs 5.32; IN.H VRR + 2 NOPs 23.61-23.62; OUT.H KRAM data + 2
+              NOPs 11.43-11.44; IN.H KRAM data + 2 NOPs 16.49-16.51.
+    Mednafen  before: 6.00-6.01, 7.00, 9.00; 4.00-4.01, 5.00, 7.00; 8.00; 8.00; 8.00-8.01;
+              17.00; 14.00; 11.00; 9.00; 5.04; 9.00; 5.00; 23.25; 4.00; 18.00. Now the same,
+              but D3's form 4.98.
+    Status    differs, not changed. In straight-line code a load costs 3.3-3.4 clocks on the
+              console and a store 1.3-1.7. In D3's form (a load once a loop turn, as D3 timed
+              it) the same load costs 5.2. Mednafen's defaults (pcfx.ram_wait_clocks 2,
+              ram_row_clocks 2, from D3) charge 5.0 and 3.0, which fits the loop form
+              (4.98-5.04) and the block copies of D4 test 08. Stock (3.0 and 1.0) would fit
+              straight-line code and fall about 2 clocks short in loops. No single charge an
+              access fits both, so the D3 values stay. MUL alone 13.13 against 14.00
+              (pcfx.muldiv_extra_clocks 1, from D3's loop form, 14.0) is the same case. The
+              port reads and the HuC6270 register write are within 0.4 clock. The KRAM data
+              write with 2 NOPs after it costs 11.43 on the console and 4.00 here, while back
+              to back it costs 7.97 (D4 test 17), so the NOPs after the write wait for it. This
+              build does not model a write that holds up the instructions after it.
+
+03  FLOATING POINT BY OPERAND (F 751 / 727), clocks an instruction
+    Console   ADDF.S 1+1 22.06; 1 + 1/1024 22.06; 1 + 1/2^30 21.06; 1 + (-1) 11.06; 1.5 - 1.25
+              (ADDF.S with a negative operand) 28.06; 0+0 11.06-11.07; two large operands
+              22.06. SUBF.S 1-1 11.06. MULF.S 1x1 26.06-26.07; pi x e 26.06-26.07; 1.5 x 0
+              10.06-10.07. CMPF.S 7.06. CVT.WS 7 8.06; 0 5.06; 7FFFFFFFH 16.06. CVT.SW 7.0
+              14.06-14.07; 1E9 8.06. TRNC.SW -3.5 13.06.
+    Mednafen  before: ADDF.S 9.00 for every pair; SUBF.S 12.00; MULF.S 8.00; CMPF.S 7.00;
+              CVT.WS 6.00; CVT.SW 9.00; TRNC.SW 8.00.
+              now: ADDF.S 22.00, 22.00, 21.00, 11.00, 28.00, 11.00, 22.00; SUBF.S 11.00;
+              MULF.S 26.00, 26.00, 10.00; CMPF.S 7.00; CVT.WS 8.00, 5.00, 16.00; CVT.SW 14.00,
+              8.00; TRNC.SW 13.00.
+    Status    matches to within 0.07 clock (pcfx.fpu_operand_timing, new). The console's time
+              depends on the operands. An addition whose exponents differ by more than 24
+              takes 21. One that subtracts (operands of unlike sign) takes 28. A result or an
+              operand of 0 ends early (11), and a multiplication by 0 takes 10. The V810 manual
+              gives a range for each instruction (ADDF.S 9-28, MULF.S 8-30, CVT.WS 5-16, CVT.SW
+              9-14) and Mednafen charged one figure near the bottom of each. DIVF.S was not
+              measured by operand and keeps its figure (44, as D4 test 04).
+
+04  BIT STRING, JUMPS (F 1111 / 1122), clocks an instruction
+    Console   MOVBSU 8 bits 32.46-32.52; 32 bits 32.40-32.46; 64 bits 41.43-41.48; 256 bits
+              78.81-78.87; 32 bits at bit offsets 3 and 5 43.54-43.71; 256 bits at 3 and 5
+              86.43-86.54. JR to the next instruction 3.94. JMP [reg] to a word-aligned target
+              5.01, to a target 2 bytes past a word boundary 5.94.
+    Mednafen  before: MOVBSU 13.01, 13.01, 24.96, 96.97, 24.96-25.02, 108.98; JR 3.00; JMP
+              3.00, 3.00.
+              now: MOVBSU 31.99, 31.99, 40.96, 78.98, 42.95-43.01, 86.95-87.01; JR 3.00; JMP
+              3.00, 3.00.
+    Status    MOVBSU matches to within 0.7 clock (pcfx.movbsu_timing, new). It takes 32
+              clocks while the source and the destination each fit in one word, 41 for two
+              words and 6.25 more for each word after that. A bit offset other than 0 adds 2.
+              Mednafen charged by the bit (13.0 for 8 bits, 97.0 for 256). JR and JMP [reg]
+              differ, not changed. A taken jump costs 3.94-5.94 on the console against 3.00
+              here, more when the target is not word-aligned, which is the instruction fetch
+              after the jump. Changing it would move every taken jump in every program, and
+              this build does not model fetches (D4 test 05).
+
+05  INTERRUPT ENTRY (F 1412 / 1422), a forced timer interrupt, 16 times a pass
+    Console   ADDs before the interrupt is taken 5 to 24 (pass 1), 5 (pass 2). From the write
+              to the handler's timer read 76.87-77.81 clocks. The whole run with the handler
+              254.06-255.00 (pass 1) and 255.93-258.75 (pass 2), without an interrupt 153.75
+              and 154.68: the interrupt and its handler add 100.3-104.1 clocks.
+    Mednafen  before: ADDs before -1 (the interrupt taken before the MOV after the write);
+              entry 20.62-21.56; with the handler 186.56 and 189.37, without 132.18 and 135.00:
+              54.4 added.
+              now: ADDs before -1; entry 66.56-69.37; with the handler 234.37 and 237.18,
+              without 132.18 and 135.00: 102.2 added.
+    Status    the added cost matches (102.2 against 100.3-104.1, pcfx.irq_entry_clocks 48,
+              new). Two differences remain, not changed. The console runs 5 or more ADDs after
+              the write before it takes the interrupt, where Mednafen takes it before the next
+              instruction, and that is about 6 of the 7.5-11.3 clocks still missing from the
+              entry figure. The run without an interrupt costs 18.75-22.50 clocks more on the
+              console, the timer register write and the instructions around it (see 02).
+
+B  VIDEO
+
+06  SPRITES PER LINE (F 1711 / 1723), 20 sprites 16 dots wide on one line, HuC6270-B,
+    counted from the capture, sprite modes SM 0, 1, 2, 3
+    Console   both runs and both sweeps alike.
+              5 MHz dot clock (HSR, HDR)           SM 0  SM 1  SM 2  SM 3
+                256 dots (0202H, 041FH)            16    16     8     4
+                192 dots (0202H, 0C17H)            16    16    16     8
+                272 dots (0202H, 0221H)            12    12     6     3
+                224 dots (0202H, 081BH)            16    16    12     6
+                256 dots, HDE 2 (0202H, 021FH)     16    16     8     4
+                256 dots, HDE 8 (0202H, 081FH)     16    16     8     4
+                256 dots, HDS 5 (0502H, 041FH)     16    16     8     4
+                256 dots, HSW 5 (0205H, 041FH)     16    16     8     4
+              7 MHz dot clock
+                344 dots (0303H, 042AH)            16    16    11     6
+                320 dots (0303H, 0427H)            16    16    14     7
+                288 dots, HDE 12 (0303H, 0C23H)    16    16    16     9
+    Mednafen  before (573d112's D3 rule, worked out from its terms): 8 in SM 2 and 4 in SM 3
+              where HDE + HSW + HDS + 3 is 11 (the first row only), 16 everywhere else; 24 of
+              the 44 cases match.
+              now: every one of the 44 cases as the console.
+    Status    matches (pcfx.vdc_sm_sprite_limit, now a model of the line's timing). The sprite
+              patterns a line are those that fit in the time the display leaves free on the
+              line, (line - display - overhead) / time a pattern, at most 16, in quarter dots.
+              The line is 341.25 dots at the 5 MHz dot clock and 455 at 7 MHz, the display (HDW
+              + 1) x 8 dots. Overhead 20 dots in SM 0 to SM 2 and 12 in SM 3. A pattern takes 4
+              dots in SM 0 and SM 1, 8 in SM 2 and 16 in SM 3. HDE, HSW and HDS make no
+              difference (rows 5 to 8). The rule also gives D3 test 11 (8 and 4 at 256 dots)
+              and D4 test 13 (192, 272 and 344 dots). Displays wider than 272 dots at 5 MHz or
+              344 at 7 MHz were not measured and take those rows' figures.
+
+07  BG0 ROTATION (F 6188 / 5686), the D4 test 31 picture, 512 x 256, 256 colours
+    Console   the picture rotates and scales cleanly from scale 0.15 to 3.55 through three
+              turns in both sweeps (frames checked through both sweeps of run 1).
+    Mednafen  before and now: the picture rotates and scales without faults, but wherever the
+              scaled picture leaves part of the screen it repeats there. On the console that
+              area is a flat light grey (RGB 216, 217, 214 in the capture) and the picture
+              shows once.
+    Status    differs, not changed. Hudson C6272_3: in rotation a point outside the main plane
+              is outside the plane, and with REG.16 bit 0 set the sub plane repeats there
+              instead (C6272_1, REG.16). Mednafen repeats the main plane when the bit is set
+              and draws no sub plane in rotation. D5 set neither REG.16 nor the sub plane, so
+              the grey is most likely the sub plane drawn from whatever the BIOS left. A sub
+              plane in rotation needs a test that sets one before it can be modelled.
+
+08  RAINBOW HOLD (F 6218 / 6200), the D4 test 32 frame held for 120 fields, twice
+    Console   held data checksum C3DA before and after both holds. The RAINBOW layer shows one
+              band of blocks across the middle of the screen, in grey, black and white, the same
+              in every field.
+    Mednafen  before and now: C3DA, C3DA. The RAINBOW layer shows the frame over the whole
+              screen as blocks of many colours, the same in every field.
+    Status    the hold matches (data unchanged, picture steady). The frame is synthetic data
+              made for D4, and the console decodes it to one grey band where Mednafen decodes
+              the whole screen. Retail RAINBOW pictures (the Queen of Queens films, sections 1
+              and 4 of the README) decode as on the console, so nothing is changed from a
+              synthetic frame. The HuC6271 has no surviving Hudson documentation.
+
+09  CELLOPHANE OVER RAINBOW (F 6518 / 6530), KING BG0 through coefficient pair 3
+    Console   left half, over the HuC6270-A tile: the blend steps as 3A goes 7 to 0 and 3B 1
+              to 8, then holds at 3A 4 3B 4. Right half, over RAINBOW: the blend shows only on
+              the band of test 08, elsewhere BG0 over the backdrop.
+    Mednafen  before and now: left half held at 3A 4 3B 4 RGB 84, 162, 255. Right half over
+              the whole-screen RAINBOW picture of test 08, blended over all of it.
+    Status    the left half as Mednafen within the capture's colour transfer, as in D4 test 33
+              (console 75, 158, 249 there too). The right half follows the RAINBOW difference
+              of test 08.
+
+C  SOUND
+
+10  LFO (F 7689 / 7701), channel 2 modulating channel 1 (F 100H, 437 Hz), 1.5 s a case
+    Console   both runs and both sweeps alike. 1 waveform written 0 then 31 with R09 80H:
+              464.4 Hz (the Hudson C6230 2.2.2 write block holds). 2-4 waveform address 0 held
+              at 31, depths 1, 2, 3: 412.8, 354.0, 225.5 Hz. 5-7 running sine, R08 10H, depths
+              1, 2, 3: 415.5, 357.9, 230.1 Hz (centre of the swept band). 8 R08 08H, depth 1:
+              417.3 Hz.
+    Mednafen  before and now: 466.1, 412.8, 354.0, 225.5, 415.6, 358.0, 230.1, 417.2 Hz.
+    Status    as Mednafen to within 0.1 Hz in cases 2 to 8. In case 1 (the write block) the
+              console gives 464.4 Hz against 466.1 (D4 test 26: 465 against 466.0).
+
+11  ADPCM (F 9160 / 9172), a 1 kHz tone 0.5 s long at 31.47 kHz, channel 1, two passes
+    Console   ms to the REG.53 end flag at 31.47, 15.73, 7.87, 3.93 kHz, interpolation off and
+              on: 500, 1000, 2000, 3999 (nominal 500, 1000, 2000, 4000). REG.50 bit 0 clear at
+              0 ms every time.
+    Mednafen  before and now: the same figures.
+    Status    as Mednafen.
+
+D  CD DRIVE
+
+12  DRIVE CHECK (F 12016 / 12016)
+    Console   KING status 4050H at the start, 0007H after REG.07 is read. TEST UNIT READY good
+              status (no check condition, no sense asked), again good; 1-sector read by the
+              CPU, 4-sector DMA read: phases CISMF, status 00H, data right. REG.03 left at 00H
+              as D4 did (D4), written in data phases only (DATA), in status and message only
+              (STAT), the BIOS sequence with liberis's selection delays (SLOW): each read right
+              with no bus reset. After a bus reset (RST held about 2.5 ms): TEST UNIT READY
+              check condition (status 02H), REQUEST SENSE sense key 6, ASC 29H, ASCQ 00H (power
+              on or reset), then a read right. CPU clocks a byte over the data-in phase of a
+              1-sector read 455.1-455.3.
+    Mednafen  before: KING status 0050H, 0007H after REG.07; every line as the console but the
+              bus reset (TEST UNIT READY good status, no sense asked) and 295.0 clocks a byte.
+              now: KING status 4050H, 0007H after REG.07; after the bus reset TEST UNIT READY
+              check condition and sense key 6, ASC 29H, ASCQ 00H; 295.0 clocks a byte.
+    Status    matches but for the CPU's clocks a byte (pcfx.king_rst_irq and
+              pcfx.cd_reset_unit_attention, new). A bus reset sets KING status bit 14 until
+              REG.07 is read (Hudson C6272_1), and the BIOS's last reset before a program
+              starts leaves it set. A reset with RST held 25 microseconds or more (the SCSI-2
+              reset hold time) leaves a unit attention until REQUEST SENSE (SCSI-2 7.9). The
+              BIOS's reset just before the program starts (RST set and cleared by two writes in
+              a row) leaves none, which the first TEST UNIT READY shows. The D4 line shows that
+              the drive takes the acknowledge with REG.03 at 00H, so the REG.03 rule of
+              D4_CONSOLE.txt is wrong (see D4'S DRIVE FAILURE, CORRECTED). A read by the CPU
+              costs 455 clocks a byte on the console and 295 here. D4 showed the port costs are
+              right, so the difference is in the drive's handshake (the time from the
+              acknowledge to its next request), which this build does not model. The BIOS reads
+              data by DMA.
+
+13  SEEKS OUT AND BACK (F 12523 / 12535), from relative sector 1000, ms
+    Console   out 1, 2, 5, 10, 20 sectors: 1 to 5 ms in all four columns of both runs. Back
+              from those: 110-173. Out 50 and 100: 113-130; back 130-144. Out 200 to 700:
+              130-194; back 140-206. Out 1000 to 21000: 151-492 with one read of 1131; back
+              170-511 with one of 1526. Out 30000 to 200000: 347-955 with single reads up to
+              1979; back 321-1143. No wrong sector.
+    Mednafen  before: out 1, 2: 7; 5: 45; 10 to 700: 147; 1000 to 21000: 208-246; 30000 to
+              200000: 446-841. Back the same up to 700, then 227-894. No wrong sector.
+              now: out 1, 2, 5, 10: 7; out 20: 14; back 1 and 2: 117; back 5: 125; out and back
+              10 to 700: 147; 1000 and further as before. No wrong sector.
+    Status    closer. The reads 1 to 20 sectors on now come from the drive's read-ahead as on
+              the console (pcfx.cd_ahead_sectors, new), 7 to 14 ms against 1 to 5 (Mednafen
+              counts one sector's time from the buffer, and the read 20 on waits for its sector
+              to be read). A read 1 to 5 sectors back costs 110-123 ms on the console (172
+              once), now the start of the backward seek table (117-125, was 7-45). From 50
+              sectors on, the seek tables of D1 and the Queen of Queens load gaps stay. Out 50
+              to 700 is 147 here against 113-194, and further seeks fall within the console's
+              spread, which varies by a few hundred ms from read to read.
+
+14  SEEKS AT THE OUTER AREA (F 16424 / 16416), from relative sector 290000 down and back up
+    Console   down 10: 205-218, back up 10: 2-4; down 1000: 110-255, up 226-358; down 21000:
+              293-433, up 255-262; down 100000: 479-724, up 535-551.
+    Mednafen  before: 147, 147; 147, 147; 492, 236; 668, 524.
+              now: down 10: 147, up 10: 7; the rest as before.
+    Status    the read 10 sectors up comes from the buffer as on the console. Down 10 at the
+              outer area costs 205-218 on the console and 147 here. The longer seeks fall
+              within the console's spread.
+
+15  IDLE, SPIN-UP, RESET (F 17180 / 17154)
+    Console   a 1-sector read, then 5, 10, 15, 20 or 30 s idle, then a read 10 sectors on:
+              6-8 ms every time in both passes of both runs. After a bus reset: TEST UNIT READY
+              good after 1757-1906 ms, then a read 10 sectors after the last in 878-1546 ms.
+    Mednafen  before: 147, 147, 1500, 2997-2998, 4047 ms. Reset: good at once (0 ms), read
+              2453 ms.
+              now: 7 ms after every idle. Reset: good after 115 ms (check condition with the
+              unit attention, REQUEST SENSE, D5's 0.1 s wait, then good), read 2338 ms.
+    Status    the reads after idle match. The sectors are in the drive's buffer from its
+              reading ahead after the read before the idle, so no seek and no spin-up
+              (pcfx.cd_ahead_sectors, new). The spin-up of the Queen of Queens calibration
+              (pcfx.cd_spindown_s 10.5, cd_spinup_ms_per_s 300) stays for reads the buffer does
+              not hold, which D5 did not time. After a bus reset, TEST UNIT READY first comes
+              back good after 1.8-1.9 s on the console, and data comes 2.7-3.3 s after the
+              reset. Mednafen answers at once and delivers data 2.45 s after the reset
+              (pcfx.cd_reset_ms 1920). It stays, as the Queen of Queens loads after its own
+              resets were fitted with it.
+
+16  DRIVE BUFFER, DMA READS INTO KRAM (F 27614 / 27649), ms; GAP the longest time between
+    two sectors arriving (REG.0A sampled)
+    Console   SEQ120 (120 sectors after a seek): first 127-225 (1947 once), all 923-1021 (2743
+              once), 796 ms for the 119 after the first, longest gap 7.1-7.2 ms. AHEAD (one
+              sector, 2 s idle, 120 from the next): first 140-146, all 527-534, longest gap
+              3.2-3.7 ms (70.0 once). 8X15 (15 reads of 8 sectors, 60 ms apart): 22-26 ms
+              each. SEQ64: first 167-174, all 589-596.
+    Mednafen  before: SEQ120 147, 942, gap 6.7; AHEAD 7, 802, gap 6.7; 8X15 55 each; SEQ64
+              147, 569.
+              now: as before.
+    Status    differs, not changed. The console delivers sectors already in its buffer about
+              twice as fast as it reads them from the disc: 8 sectors in 22-26 ms (8X15), the
+              119 after the first of AHEAD in 387 ms, about 3.25 ms a sector against 6.7. It
+              also waits 140-146 ms before the data-in phase of an AHEAD read whose 120 sectors
+              are all buffered. This build delivers every sector at the disc's rate.
+
+17  CD-DA (F 29160 / 29364), ms to status, two passes
+    Console   D8H play from 0:10 (from the data area): 1255-1376 (pass 1), 810-895 (pass 2,
+              from 0:40 of the audio). DAH pause 4-5, D9H resume 6-7. Sub-Q 19 of 19, 239-240
+              CD frames in 191-192 fields (75 a second). D8H seek to 0:30 without play: 95-135
+              (pass 1), 377-483 (pass 2); D9H play 6-7. A data read while playing: 1501-1536
+              (pass 1), 23 (pass 2). D8H play from 0:40 after it: 1212-1309 (8676 once).
+    Mednafen  before: every CD-DA command 0 ms; sub-Q 19 of 19, 225 frames in 180 fields; the
+              read while playing 852 in both passes.
+              now: as before.
+    Status    differs, not changed. The console holds the status of a D8H play for 0.8-1.4 s
+              (the seek and the drive turning to audio), of a D8H seek within the audio for
+              0.1-0.5 s and of DAH and D9H for 4-7 ms. Mednafen answers at once. The figures do
+              not fit one rule from the seek tables, so the CD-DA commands stay as they are.
+              Queen of Queens sends no CD-DA command. The read during play in pass 2 took 23 ms
+              on the console, from the buffer, after CD-DA had played for 10 s, so the buffer
+              keeps its data through CD-DA play. This build keeps the read-ahead through CD-DA
+              play too, but not the sectors already read, and pass 2 starts with a read of the
+              last sector read in pass 1, a seek here and a buffer hit on the console. The
+              read during play is a seek here (852 ms).
+
+18  MIXER, FULL VOLUMES (F 32507 / 33164), RMS of each alone, dBFS
+    Console   CD-DA 440 Hz -19.4, PSG channel 1 437 Hz -20.5 (run 1, pass 1).
+    Mednafen  before: CD-DA -18.9, PSG -22.2.
+              now: CD-DA -18.9, PSG -20.0. ADPCM before and now -17.6.
+    Status    matches (pcfx.psg_gain_db 2.3, new). PSG against CD-DA: -0.9 to -1.3 dB on the
+              console (both runs, both passes), -3.3 before, -1.0 now. ADPCM against CD-DA:
+              +0.7 on the console (-18.7), +1.3 here, not changed.
+
+19  RAINBOW HOLD THROUGH DMA (F 33752 / 34395), 32 sectors from relative sector 250000, then
+    32 from 2000, into bank A while the test 08 frame is held
+    Console   DMA reads right, held data C3DA before and after, both holds; 148-209 fields.
+    Mednafen  before: right, C3DA, 138-139 fields.
+              now: right, C3DA, 138-139 fields.
+    Status    as Mednafen (data and hold). The fields follow the seek times of test 13.
+
+20  MODE SELECT, THEN IDLE (F 34193 / 34850)
+    Console   MODE SELECT(6) with PF set, page 00H, last byte 00H or 0FH: check condition
+              (status 02H) all four times. Reads 10 sectors after a read, after 10 and 25 s
+              idle: 6-8 ms. Over the whole run: 3 bus resets (one in test 12, two in test 15),
+              2 time-outs, 4 check conditions.
+    Mednafen  before: MODE SELECT good status; reads 147 (10 s) and 4047 (25 s); 3 resets, no
+              time-out, no check condition.
+              now: MODE SELECT good status; reads 7 and 7; 3 resets, no time-out, no check
+              condition in tests 13 to 20.
+    Status    the reads after idle match (buffer, as test 15). MODE SELECT differs, not
+              changed. D5 sent it with PF set (byte 1 10H) and the drive answered check
+              condition each time (the sense was not shown). Queen of Queens sends it with PF
+              clear (byte 1 00H), which D5 did not test. The 4 check conditions are the 4 MODE
+              SELECTs. D5 does not record where the 2 time-outs fell. One after each bus reset
+              of test 15 would fit the console's wait there.
+
+D4'S DRIVE FAILURE, CORRECTED
+  D4_CONSOLE.txt (DRIVE FAILURE) gave two causes for D4's failed drive tests, both found on a
+  test-only copy of Mednafen. One had the drive ignore the acknowledge while REG.03 does not
+  match the bus phase. The other was a unit attention after D4's bus reset. D5 test 12 read
+  the disc with REG.03 left at 00H as D4 did, with no bus reset and no time-out, so the first
+  is wrong. The second stands. D4's bus reset (liberis, RST held about 2.5 ms) leaves a unit
+  attention, and D4 never sent REQUEST SENSE, so every later command ended in check
+  condition. D4 on the build with the D5 changes gives every failed read of the console but
+  not its 220 time-outs. D4_CONSOLE.txt is corrected.
+
+NOT MEASURED BY D5
+  Write costs other than those in test 02, DIVF.S and the other floating-point instructions
+  by operand, cache-off fetches, the HuC6271 with retail data and the drive's MODE SELECT
+  with PF clear (as Queen of Queens sends it).
+
+FILES
+  In the findings package (D5_FINDINGS.zip), not in this repository:
+  res_console_run1.txt, res_console_run2.txt   result lines read from the capture
+  compare.txt                                  console runs and Mednafen side by side
+  D5_MEDNAFEN_RESULTS.txt                      Mednafen before and now
+
+CHANGES MADE FROM THESE FINDINGS
+  See README section 10 and MEDNAFEN_QoQ_CHANGE_LOG.txt section 12.

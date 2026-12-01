@@ -416,6 +416,10 @@ static void DoHBlankVCECaching(void)
  fx_vce.dot_clock = (bool)(fx_vce.picture_mode & 0x08);
  fx_vce.dot_clock_ratio = (fx_vce.picture_mode & 0x08) ? 3 : 4;
 
+ // Line length for the HuC6270 sprite limit (VDC::SetLineQuarterDots()).
+ for(unsigned chip = 0; chip < 2; chip++)
+  fx_vdc_chips[chip]->SetLineQuarterDots(fx_vce.dot_clock ? 1820 : 1365);
+
  for(int i = 0; i < 2; i++)
   dest->priority[i] = source->priority[i];
  
@@ -918,6 +922,12 @@ static void DoRealDMA(uint8 db, bool store = true)
 
 static bool FieldFlagBlanking = false;
 static bool InterlaceOdd262 = false;
+static bool KINGResetIRQ = false;
+
+void KING_SetResetIRQ(bool on)
+{
+ KINGResetIRQ = on;
+}
 
 void KING_SetInterlaceOdd262(bool on)
 {
@@ -1697,9 +1707,14 @@ void KING_Write16(const v810_timestamp_t timestamp, uint32 A, uint16 V)
 			      SCSI_Reg3_Write(timestamp, 0, true);
 			      king->data_cache = 0x00;
 
-			      //king->CDInterrupt = true;
-			      //RedoKINGIRQCheck();
-			      //puts("KING RST IRQ");
+			      // QoQ private build: a bus reset sets the SCSI block interrupt, KING status bit 14, until REG.07
+			      // is read (Hudson C6272_1; on a real PC-FX the bit is set when a program starts after the BIOS's
+			      // bus reset, diagnostic discs D4 test 16 and D5 test 12).  pcfx.king_rst_irq.
+			      if(KINGResetIRQ)
+			      {
+			       king->CDInterrupt = true;
+			       RedoKINGIRQCheck();
+			      }
 			     }
 
 			     king->Reg01 = V & 0x80; // Only this bit remains...how lonely.
@@ -1712,6 +1727,8 @@ void KING_Write16(const v810_timestamp_t timestamp, uint32 A, uint16 V)
 			     SCSICD_SetSEL(V & 4);
 			     SCSICD_SetACK(V & 0x10);
 			    }
+                            if((bool)(V & 0x80) != SCSICD_GetRST())
+                             scsicd_ne = SCSICD_Run(timestamp);	// QoQ private build: drive clock at the RST edge (unit attention)
                             SCSICD_SetRST(V & 0x80);
 			    scsicd_ne = 1;
 			   }
@@ -3910,6 +3927,9 @@ void KING_StateAction(StateMem *sm, const unsigned load, const bool data_only)
   RecalcKRAMPagePtrs();
 
   fx_vce.dot_clock_ratio = fx_vce.dot_clock ? 3 : 4;
+
+  for(unsigned chip = 0; chip < 2; chip++)
+   fx_vdc_chips[chip]->SetLineQuarterDots(fx_vce.dot_clock ? 1820 : 1365);
 
   if(fx_vce.clock_divider < 0)
    fx_vce.clock_divider = 0;

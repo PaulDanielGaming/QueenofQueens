@@ -984,6 +984,12 @@
 	BEGIN_OP(BSTR);
 	    if(!in_bstr)
 	    {
+	     bstr_timed = false;
+	     if(BitStringTiming && arg2 == MOVBSU && (bstr_target = MOVBSUClocks()) > 0)
+	     {
+	      bstr_timed = true;
+	      bstr_start_ts = timestamp;
+	     }
              ADDCLOCK(1);
 	    }
 
@@ -997,6 +1003,13 @@
 	    {
 	     in_bstr = FALSE;
 	     have_src_cache = have_dst_cache = FALSE;
+	     if(bstr_timed)
+	     {
+	      const int32 spent = (int32)(timestamp - bstr_start_ts);
+	      if(spent >= 0 && spent < bstr_target)
+	       ADDCLOCK(bstr_target - spent);
+	      bstr_timed = false;
+	     }
 	    }
 	END_OP();
 
@@ -1070,6 +1083,8 @@
 	{
 	 int iNum = ilevel;
 
+	 timestamp_rl += IRQEntryExtraClocks;	// QoQ private build: interrupt entry time (pcfx.irq_entry_clocks)
+
 	 S_REG[EIPC]  = GetPC();
 	 S_REG[EIPSW] = S_REG[PSW];
 
@@ -1098,6 +1113,7 @@
 
 	 // Invalidate our bitstring state(forces the instruction to be re-read, and the r/w buffers reloaded).
 	 in_bstr = FALSE;
+	 bstr_timed = false;
 	 have_src_cache = FALSE;
 	 have_dst_cache = FALSE;
 

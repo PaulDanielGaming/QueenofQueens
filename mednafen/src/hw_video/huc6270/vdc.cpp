@@ -1027,11 +1027,29 @@ void VDC::FetchSpriteData(void)
 {
  active_sprites = 0;
 
- // Sprite patterns a line: 16, or with SetSMSpriteLimits() on, 8 in SM 2 and 4 in SM 3 at the horizontal setting
- // measured on a real PC-FX (e = 11; see vdc.h).
+ // Sprite patterns a line: 16, or with SetSMSpriteLimits() on and the line length set (SetLineQuarterDots()), the
+ // patterns that fit in the time the display leaves free on the line, at most 16 (see vdc.h).
  int sprite_limit = 16;
- if(sm_sprite_limits && ((MWR_cache >> 2) & 3) >= 2 && (M_vdc_HDE + M_vdc_HSW + M_vdc_HDS + 3) == 11)
-  sprite_limit = (((MWR_cache >> 2) & 3) == 2) ? 8 : 4;
+ if(sm_sprite_limits && line_quarter_dots)
+ {
+  static const int32 overhead_q[4] = { 80, 80, 80, 48 };	// 20, 20, 20, 12 dots
+  static const int32 pattern_q[4] = { 16, 16, 32, 64 };	// 4, 4, 8, 16 dots a pattern
+  const unsigned sm = (MWR_cache >> 2) & 3;
+  const int32 disp_q_max = (line_quarter_dots > 1365) ? 344 * 4 : 272 * 4;	// widest displays measured
+  int32 disp_q = (HDW_cache + 1) * 8 * 4;
+  int32 fit;
+
+  if(disp_q > disp_q_max)
+   disp_q = disp_q_max;
+
+  fit = ((int32)line_quarter_dots - disp_q - overhead_q[sm]) / pattern_q[sm];
+
+  if(fit < 0)
+   fit = 0;
+
+  if(fit < sprite_limit)
+   sprite_limit = fit;
+ }
 
  // First, grab the sprites, up to the limit.
  for(int i = 0; i < 64; i++)
@@ -1845,6 +1863,7 @@ VDC::VDC()
 {
  SetUnlimitedSprites(false);
  SetSMSpriteLimits(false);
+ SetLineQuarterDots(0);
  SetSATDMAClocks(1024);
  SetVRAMSize(65536);
  userle = ~0;
@@ -1865,6 +1884,11 @@ void VDC::SetUnlimitedSprites(const bool nospritelimit)
 void VDC::SetSMSpriteLimits(const bool on)
 {
  sm_sprite_limits = on;
+}
+
+void VDC::SetLineQuarterDots(const uint32 quarter_dots)
+{
+ line_quarter_dots = quarter_dots;
 }
 
 void VDC::SetSATDMAClocks(const int32 clocks)

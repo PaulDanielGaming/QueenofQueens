@@ -168,6 +168,7 @@ class V810
   assert(next_event_ts > v810_timestamp);
 
   next_event_ts -= (v810_timestamp - new_base_timestamp);
+  bstr_start_ts -= (v810_timestamp - new_base_timestamp);	// a timed MOVBSU may run across the rebase
   v810_timestamp = new_base_timestamp;
  }
 
@@ -238,6 +239,15 @@ class V810
  // Clocks added to MUL and DIV (signed).  0 everywhere but the PC-FX, which sets it from pcfx.muldiv_extra_clocks.
  uint32 MulDivExtraClocks = 0;
 
+ // PC-FX only (off or 0 everywhere else), from diagnostic discs D4 and D5 on a real PC-FX (60 fps captures,
+ // 2026-11-30).  FPUOperandTiming: ADDF.S, SUBF.S, MULF.S, CVT.WS, CVT.SW and TRNC.SW take the clocks the console
+ // took for their operands (v810_cpu.cpp, before fpu_subop()).  BitStringTiming: MOVBSU takes the console's clocks
+ // for its length and bit offsets (MOVBSUClocks()).  IRQEntryExtraClocks: clocks added when a maskable interrupt
+ // is accepted.
+ bool FPUOperandTiming = false;
+ bool BitStringTiming = false;
+ uint32 IRQEntryExtraClocks = 0;
+
  private:
  v810_timestamp_t next_event_ts;
 
@@ -306,6 +316,12 @@ class V810
 
  bool in_bstr;
  uint16 in_bstr_to;
+
+ // MOVBSU under BitStringTiming: the instruction's start time and the console's total for it.  Not saved in states.
+ bool bstr_timed = false;
+ v810_timestamp_t bstr_start_ts = 0;
+ int32 bstr_target = 0;
+ int32 MOVBSUClocks(void);
 
  bool bstr_subop(v810_timestamp_t &timestamp, int sub_op, int arg1);
  void fpu_subop(v810_timestamp_t &timestamp, int sub_op, int arg1, int arg2);

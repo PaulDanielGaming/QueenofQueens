@@ -189,8 +189,8 @@ B  VIDEO
               Hudson C6272_1; cleared by reading REG.07) is set on the console when the
               program starts, and the KING request is pending in the interrupt controller
               (ISR bit 2, masked). The PC-FX BIOS resets the SCSI bus just before it starts
-              the program (Mednafen trace, DRIVE FAILURE). Mednafen does not set the bit on a
-              bus reset.
+              the program (Mednafen trace, DRIVE FAILURE). Mednafen did not set the bit on a
+              bus reset (it does since the D5 changes, pcfx.king_rst_irq).
 
 17  KRAM CYCLES (F 8136 / 8130), clocks a CPU KRAM access by BG CG fetches in the microprogram
               (Hudson C6272_3 plane sets 0, 25, 15, 21, 4, 11, 8, 7, 2: 0 to 8 fetches)
@@ -337,12 +337,21 @@ DRIVE FAILURE
             The CD-DA commands reach status in 0 ms against 1-2. With the phase rule alone
             (no unit attention) test 20 takes 473 s against the console's 242. Stock Mednafen
             has neither rule, so D4 ran there.
-  Cause     As reproduced on the test copy: the bus reset at the start of section C leaves the
-            drive with a unit attention, and the first READ(10) is answered with check condition
-            in the status phase. D4 reads the status byte with REG.03 at 00H. The drive does not
-            see the acknowledge, the 2 s limit runs out and D4 resets the bus, which sets the
-            unit attention again. Every later command goes the same way. The drive and console
-            are not at fault.
+  D5        Diagnostic disc D5 test 12 (2026-11-30, D5_CONSOLE.txt) read the disc on the
+            console with REG.03 left at 00H through the data-in, status and message phases as
+            D4 did, with no bus reset and no time-out. The phase rule above is wrong. The unit
+            attention is confirmed: after a bus reset the console answered TEST UNIT READY with
+            check condition, and REQUEST SENSE gave sense key 6, ASC 29H, ASCQ 00H.
+  Cause     Corrected after D5. The bus reset at the start of section C (liberis, RST held
+            about 2.5 ms) leaves the drive with a unit attention. D4 never sends REQUEST
+            SENSE, so every later command but REQUEST SENSE and INQUIRY ends in check
+            condition and no read returns data. The build with the D5 changes (the unit
+            attention, no phase rule) gives every failed read of the console, WRONG SECTOR
+            READS 54 and 4 and the failed data loads of tests 27, 31 and 32. It does not
+            give the console's 220 time-outs (0 there). Each command ends in check condition
+            at once, so its run is shorter (test 29, FIELDS SINCE POWER 34363 against
+            58466). What held each command on the console until D4's 2 s limit is not
+            settled. The drive and console are not at fault.
   Also      On the console a command sent at once after a bus reset is not taken. A command sent
             0.1 s after the reset is taken (test 20, where each read follows the reset by 0.1 s,
             against SEQ120, SEQ64 and MODE SELECT).
@@ -366,7 +375,7 @@ D4 AGAINST THE MEDNAFEN SETTINGS (108ce13)
     12), interrupt entry (test 09), JMP [reg], floating point and MOVBSU (test 04), fetches
     with the cache off (test 05), a load through a just-loaded pointer (test 03), KING status
     bit 14 after a bus reset (test 16), the channel 2 waveform write block (test 26), the
-    REG.03 phase rule and unit attention (DRIVE FAILURE).
+    unit attention after a bus reset (DRIVE FAILURE).
   D3 against D4
     D3's single-instruction figures (LD.W 5.1, MUL 14.0, DIV 39.0, LD.H ROM 6.1) were taken
     with the instruction once in a loop with its branch. D4 times each instruction in a run of
@@ -392,4 +401,5 @@ CHANGES MADE FROM THESE FINDINGS
   odd interlaced field, SATB DMA length, PSG channel 2 write block and PSG volume steps.
   Held for diagnostic disc D5: memory and write costs in context, floating point, MOVBSU,
   JMP [reg], sprite limits away from 256 dots, interrupt entry, KING status bit 14 and
-  the drive rules.
+  the drive rules. D5's findings and the changes made from them: D5_CONSOLE.txt, README
+  section 10, MEDNAFEN_QoQ_CHANGE_LOG.txt section 12.

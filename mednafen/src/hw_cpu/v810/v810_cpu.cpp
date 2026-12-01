@@ -863,7 +863,8 @@ INLINE uint32 V810::BSTR_RWORD(v810_timestamp_t &timestamp, uint32 A)
 {
  if(MemReadBus32[A >> 24])
  {
-  timestamp += 2;
+  if(!bstr_timed)
+   timestamp += 2;
   return(MemRead32(timestamp, A));
  }
  else
@@ -883,7 +884,8 @@ INLINE void V810::BSTR_WWORD(v810_timestamp_t &timestamp, uint32 A, uint32 V)
 {
  if(MemWriteBus32[A >> 24])
  {
-  timestamp += 2;
+  if(!bstr_timed)
+   timestamp += 2;
   MemWrite32(timestamp, A, V);
  }
  else
@@ -934,6 +936,29 @@ INLINE void V810::BSTR_WWORD(v810_timestamp_t &timestamp, uint32 A, uint32 V)
                 if(have_dst_cache)				\
                  BSTR_WWORD(timestamp, dst, dst_cache);		\
 		}
+
+// BitStringTiming: MOVBSU clocks on a real PC-FX, diagnostic disc D5 test 04 (60 fps capture, 2026-11-30), by the
+// 32-bit words the string spans in its source or destination, n: 32.5 clocks for one word (8 and 32 bits aligned),
+// 41.4 for two, 78.8 for eight, about 6.25 a word from two on, and 2 more when either bit offset is not 0 (32 bits
+// at offsets 3/5 43.6, 256 bits 86.5).  While timed, BSTR_RWORD/BSTR_WWORD drop their fixed 2 clocks a word (memory
+// costs still apply) and the instruction is brought up to this total when it ends.
+int32 V810::MOVBSUClocks(void)
+{
+ const uint32 dstoff = P_REG[26] & 0x1F;
+ const uint32 srcoff = P_REG[27] & 0x1F;
+ const uint32 len = P_REG[28];
+
+ if(!len || len > 0x10000)
+  return 0;
+
+ const uint32 n = std::max<uint32>((srcoff + len + 31) >> 5, (dstoff + len + 31) >> 5);
+ int32 clocks = (n <= 1) ? 32 : 41 + (int32)((25 * (n - 2) + 2) / 4);
+
+ if(srcoff || dstoff)
+  clocks += 2;
+
+ return clocks;
+}
 
 INLINE bool V810::Do_BSTR_Search(v810_timestamp_t &timestamp, const int inc_mul, unsigned int bit_test)
 {
@@ -1285,6 +1310,53 @@ INLINE void V810::FPU_Math_Template(uint32 (V810_FP_Ops::*func)(uint32, uint32),
  FPU_DoException();
 }
 
+// FPUOperandTiming: clocks for an instruction (issue clock included) by its operands, measured on a real PC-FX with
+// diagnostic disc D5 test 03 (60 fps capture, 2026-11-30), two runs agreeing to 0.01 clock:
+//  ADDF.S 1+1 22, 1+2^-10 22, 1+2^-30 21, 1+-1 11, 1.5+-1.25 28, 0+0 11, 1E30+1E30 22; SUBF.S 1-1 11;
+//  MULF.S 1x1 26, PIxE 26, 1.5x0 10; CMPF.S 7 (unchanged); CVT.WS 7 8, 0 5, 7FFFFFFFH 16; CVT.SW 7.0 14, 1E9 8;
+//  TRNC.SW -3.5 13.  The rules below reproduce every one.  Cases outside them (infinities, NaNs, denormals, large
+//  TRNC.SW inputs) were not measured and take the nearest rule.
+static INLINE bool FP_IsZero(uint32 v) { return !(v & 0x7F800000); }
+static INLINE int FP_Exp(uint32 v) { return (int)((v >> 23) & 0xFF); }
+
+static uint32 FPU_AddSubClocks(uint32 a, uint32 b, bool sub)
+{
+ if(FP_IsZero(a) || FP_IsZero(b))
+  return 11;
+
+ const bool eff_sub = (((a ^ b) >> 31) != 0) != sub;
+
+ if(eff_sub && ((a ^ b) & 0x7FFFFFFF) == 0)	// equal magnitudes: zero result
+  return 11;
+
+ if(abs(FP_Exp(a) - FP_Exp(b)) > 24)		// the smaller operand shifts out entirely
+  return 21;
+
+ return eff_sub ? 28 : 22;
+}
+
+static uint32 FPU_MulClocks(uint32 a, uint32 b)
+{
+ return (FP_IsZero(a) || FP_IsZero(b)) ? 10 : 26;
+}
+
+static uint32 FPU_CvtWSClocks(uint32 v)
+{
+ if(!v)
+  return 5;
+
+ const uint32 m = ((int32)v < 0) ? (0 - v) : v;
+ return (m <= 0x1000000) ? 8 : 16;
+}
+
+static uint32 FPU_CvtSWClocks(uint32 v, bool trunc)
+{
+ if(FP_IsZero(v) || (FP_Exp(v) - 127) >= 23)	// no fraction bits to drop
+  return 8;
+
+ return trunc ? 13 : 14;
+}
+
 void V810::fpu_subop(v810_timestamp_t &timestamp, int sub_op, int arg1, int arg2)
 {
  //printf("FPU: %02x\n", sub_op);
@@ -1339,7 +1411,7 @@ void V810::fpu_subop(v810_timestamp_t &timestamp, int sub_op, int arg1, int arg2
 		break;
 
 	case CVT_WS: 
-		timestamp += 5;
+		timestamp += FPUOperandTiming ? FPU_CvtWSClocks(P_REG[arg2]) - 1 : 5;
 		{
 		 uint32 result;
 
@@ -1356,7 +1428,7 @@ void V810::fpu_subop(v810_timestamp_t &timestamp, int sub_op, int arg1, int arg2
 		break;	// End CVT.WS
 
 	case CVT_SW:
-		timestamp += 8;
+		timestamp += FPUOperandTiming ? FPU_CvtSWClocks(P_REG[arg2], false) - 1 : 8;
 		{
 		 int32 result;
 
@@ -1373,11 +1445,11 @@ void V810::fpu_subop(v810_timestamp_t &timestamp, int sub_op, int arg1, int arg2
 		}
 		break;	// End CVT.SW
 
-	case ADDF_S: timestamp += 8;
+	case ADDF_S: timestamp += FPUOperandTiming ? FPU_AddSubClocks(P_REG[arg1], P_REG[arg2], false) - 1 : 8;
 		     FPU_Math_Template(&V810_FP_Ops::add, arg1, arg2);
 		     break;
 
-	case SUBF_S: timestamp += 11;
+	case SUBF_S: timestamp += FPUOperandTiming ? FPU_AddSubClocks(P_REG[arg1], P_REG[arg2], true) - 1 : 11;
 		     FPU_Math_Template(&V810_FP_Ops::sub, arg1, arg2);
 		     break;
 
@@ -1398,7 +1470,7 @@ void V810::fpu_subop(v810_timestamp_t &timestamp, int sub_op, int arg1, int arg2
 		     }
                      break;
 
-	case MULF_S: timestamp += 7;
+	case MULF_S: timestamp += FPUOperandTiming ? FPU_MulClocks(P_REG[arg1], P_REG[arg2]) - 1 : 7;
 		     FPU_Math_Template(&V810_FP_Ops::mul, arg1, arg2);
 		     break;
 
@@ -1407,7 +1479,7 @@ void V810::fpu_subop(v810_timestamp_t &timestamp, int sub_op, int arg1, int arg2
 		     break;
 
 	case TRNC_SW:
-                timestamp += 7;
+                timestamp += FPUOperandTiming ? FPU_CvtSWClocks(P_REG[arg2], true) - 1 : 7;
                 {
                  int32 result;
 
@@ -1546,6 +1618,9 @@ void V810::StateAction(StateMem *sm, const unsigned load, const bool data_only)
  {
   // One-instruction history, deliberately not saved so existing save states stay compatible; costs at most 2 clocks once.
   flagset = false;
+
+  // A MOVBSU under BitStringTiming in progress at the save resumes untimed (at most one instruction's difference).
+  bstr_timed = false;
 
   // std::max is sanity check for a corrupted save state to not crash emulation,
   // std::min<int64>(0x7FF... is a sanity check and for the case where next_event_ts is set to an extremely large value to

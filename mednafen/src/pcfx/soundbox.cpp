@@ -251,9 +251,12 @@ static const RegGroupType SBoxRegsGroup =
 
 #endif
 
+// QoQ private build: PSG level against CD-DA and ADPCM (pcfx.psg_gain_db).
+static double PSGGain = 1.0;
+
 static void RedoVolume(void)
 {
- pce_psg->SetVolume(0.681);	//0.227 * 0.50);
+ pce_psg->SetVolume(0.681 * PSGGain);	//0.227 * 0.50);
  //ADPCMSynth.volume(0.50);
 }
 
@@ -348,6 +351,8 @@ void SoundBox_Init(bool arg_EmulateBuggyCodec, bool arg_ResetAntiClickEnabled)
     pce_psg = new PCE_PSG(FXsbuf[0]->Buf(), FXsbuf[1]->Buf(), PCE_PSG::REVISION_HUC6280A);
     pce_psg->SetLFOWriteBlock(MDFN_GetSettingB("pcfx.psg_lfo_write_block"));
     pce_psg->SetEvenVolumeSteps(MDFN_GetSettingB("pcfx.psg_volume_steps"));
+    PSGGain = pow(10.0, MDFN_GetSettingF("pcfx.psg_gain_db") / 20.0);
+    RedoVolume();
 
     for (int x = 0; x < 6; x++)
     {

@@ -8,8 +8,9 @@ Mednafen PC-FX : change log for the Queen of Queens build
   a timing calibration against real hardware and a set of
   console-measured drive, KING and K-BUS models (November
   2026), with CPU and video costs from a third diagnostic
-  disc and port, video and sound timing from a fourth.
-  Everything else is stock.
+  disc, port, video and sound timing from a fourth and CPU,
+  video, sound and drive timing from a fifth. Everything else
+  is stock.
 
       1. confetti bar repair            rainbow.cpp
       2. CD seek latency between clips  scsicd.cpp + pcfx.cpp
@@ -33,13 +34,17 @@ Mednafen PC-FX : change log for the Queen of Queens build
                                         huc6270/vdc.*,
                                         pce_psg/pce_psg.*,
                                         soundbox.cpp
+     10. console-measured CPU,          v810/, huc6270/vdc.*,
+         video, sound and drive         king.cpp, king.h,
+         timing                         scsicd.cpp,
+                                        soundbox.cpp, pcfx.cpp
 
   The seek latency derives from David Shadoff's PC Engine CD
   work — it reuses the existing get_pce_cd_seek_ms model. Two
   of the calibration changes are ported from Sauce's PCFXemu
   (gameblabla), one resting on a hardware measurement by David
   Shadoff. Section 8 has the details. Section 9 covers item 7,
-  section 10 item 8 and section 11 item 9.
+  section 10 item 8, section 11 item 9 and section 12 item 10.
 
 ================================================================
 1. rainbow.cpp — CONFETTI REPAIR                    (frozen v20)
@@ -627,9 +632,9 @@ Mednafen PC-FX : change log for the Queen of Queens build
     measured by FFT and RMS. Full findings:
     docs/D4_CONSOLE.txt. Figures: README section 9.
     D4's drive tests failed through a fault in the disc's own
-    SCSI code (REG.03 left at 00H in the status phase, no
-    REQUEST SENSE after the bus reset). Nothing about the
-    drive is changed here.
+    SCSI code (no REQUEST SENSE after its bus reset; the REG.03
+    rule first given here was disproved by D5, section 12).
+    Nothing about the drive is changed here.
 
   CHANGES (each with a setting, whose old value restores the
   previous behaviour)
@@ -699,6 +704,118 @@ Mednafen PC-FX : change log for the Queen of Queens build
     from the existing warnings.
 
 ================================================================
+12. CONSOLE-MEASURED CPU, VIDEO, SOUND AND DRIVE TIMING
+    (Nov 30 2026)
+----------------------------------------------------------------
+  REFERENCE
+    Diagnostic disc D5, revision 1, run twice on the same PC-FX
+    (PC-FX Model B, new replacement laser), S-Video through a
+    RetroTINK 2X, captured at 60 fps (720x480) with sound. Each
+    measurement taken twice in a run (passes or sweeps). Result
+    pages read by matching each character cell against the
+    disc's font; sprites counted from frames; sound measured by
+    FFT and RMS. Full findings: docs/D5_CONSOLE.txt. Figures:
+    README section 10. D5's SCSI code follows the BIOS's own
+    sequence, and every drive test ran on the console.
+
+  CHANGES (each with a setting; the old value restores the
+  previous behaviour)
+    - Floating point by operand (pcfx.fpu_operand_timing 1,
+      new; v810_cpu.*, PC-FX only). ADDF.S/SUBF.S 22, 21 with
+      exponents more than 24 apart, 28 for a subtraction, 11
+      for a zero result or operand; MULF.S 26, 10 by 0;
+      CVT.WS 8, 5 for 0, 16 above 2^24; CVT.SW 14, TRNC.SW 13,
+      8 for 0 or 2^23 and over. Console figures to within
+      0.07 clock. Was 6-12 whatever the operands.
+    - MOVBSU (pcfx.movbsu_timing 1, new; v810_cpu.*,
+      v810_oploop.inc, PC-FX only). 32 clocks within one word,
+      41 for two, 6.25 a word after that, 2 more at a bit
+      offset. Console 32.5, 41.4, 78.8 (256 bits); was 13.0,
+      25.0, 97.0.
+    - Interrupt entry (pcfx.irq_entry_clocks 48, new;
+      v810_oploop.inc, PC-FX only). A timer interrupt with its
+      handler adds 100.3-104.1 clocks on the console, 54.4
+      before, 102.2 now.
+    - Sprites a line from the line's timing
+      (pcfx.vdc_sm_sprite_limit 1, now a model; huc6270/vdc.*,
+      king.cpp, PC-FX only). (line - display - overhead) / time
+      a pattern, at most 16: line 341.25 dots (5 MHz) or 455
+      (7 MHz), display (HDW + 1) x 8, overhead 20 dots (SM 0-2)
+      or 12 (SM 3), 4/4/8/16 dots a pattern in SM 0-3. All 44
+      cases of D5 test 06 (eleven horizontal settings), D3
+      test 11 and D4 test 13. The D3 rule fitted 24 of 44.
+    - PSG level (pcfx.psg_gain_db 2.3, new; soundbox.cpp). PSG
+      against CD-DA at full volumes -0.9 to -1.3 dB on the
+      console, -3.3 before, -1.0 now.
+    - KING status bit 14 on a bus reset (pcfx.king_rst_irq 1,
+      new; king.cpp, king.h). Hudson C6272_1; set until REG.07
+      is read. Console status 4050H at program start.
+    - Unit attention after a bus reset with RST held 25 us or
+      more (pcfx.cd_reset_unit_attention 1, new; scsicd.cpp,
+      king.cpp). Every command but REQUEST SENSE and INQUIRY
+      ends in check condition, sense key 6, ASC 29H, until
+      REQUEST SENSE (SCSI-2 7.9). Console: TEST UNIT READY
+      check condition after a 2.5 ms reset, none after the
+      BIOS's short reset before a program starts.
+    - Drive read-ahead (pcfx.cd_ahead_sectors 120, new;
+      scsicd.cpp). After a read the drive reads on into its
+      buffer at the disc's rate, up to 120 sectors. A read
+      whose sectors are all buffered takes no seek and no
+      spin-up. While still reading ahead, a read a little
+      further on waits for its sectors when that is sooner
+      than a seek. CD-DA play stops the reading ahead and keeps
+      the buffer. Console: a read 10 sectors on after 5-30 s
+      idle 6-8 ms (147-4047 before, 7 now).
+    - Backward seek table starts at 110 ms (was 0;
+      scsicd.cpp). Console 110-123 ms for 1 to 5 sectors back
+      (172 once; 7-45 before, 117-125 now). No Queen of Queens
+      seek is that short.
+
+  NOT CHANGED (measured; see README section 10)
+    RAM and ROM costs and MUL/DIV (context-dependent; D3
+    values kept), the KRAM data write before NOPs, JR and
+    JMP [reg] (fetch after a jump), the CPU's data handshake
+    (455 clocks a byte, 295 here), buffered-sector delivery
+    rate, CD-DA command times, the drive's wait after a reset,
+    MODE SELECT with PF set, the RAINBOW decode of D5's
+    synthetic frame, BG0 rotation outside the main plane (the
+    console shows no repeat; Mednafen repeats the main plane
+    and has no sub plane in rotation).
+
+  D4'S DRIVE FAILURE, CORRECTED
+    D5 test 12 read the disc with REG.03 left at 00H as D4
+    did, so the REG.03 phase rule of section 11 and
+    docs/D4_CONSOLE.txt is wrong. The unit attention stands:
+    D4 never sent REQUEST SENSE. D4 on this build gives every
+    failed read of the console but not its 220 time-outs.
+    docs/D4_CONSOLE.txt corrected.
+
+  RESULT (Queen of Queens, default settings, seconds; spin-up
+  normalised to the console idle time; before = 2026-11-30 D4)
+                             console  before   now      error
+    Disc A boot              11.484   11.567   11.567   +0.083
+    Disc B boot              11.634   11.500   11.500   -0.134
+    Disc A title to menu      1.616    1.656    1.653   +0.037
+    Disc B title to menu 1    0.833    0.802    0.802   -0.031
+    Disc B title to menu 2    0.883    0.802    0.802   -0.081
+    Disc B Scenario start     2.533    2.440    2.448   -0.085
+    Disc B intro end          1.367    1.320    1.320   -0.047
+    Disc A match load        14.083   14.191   14.199   +0.116
+    Disc B match load        10.717   10.848   10.714   -0.003
+    Disc B match load: one read starts 20 sectors past the end
+    of the last, 0.13 s later; the drive, still reading ahead,
+    reaches it in 2.5 ms where the seek table charged 140.
+    The other loads moved by 0.008 or less (half a frame;
+    spin-up normalisation and frame steps). Queen of Queens sends REQUEST
+    SENSE after each of its resets (about 15 ms; its reads fall
+    inside the reset delay either way). Disc A intro NEC to
+    title 124.127 (console 124.216, was 124.126). Disc B
+    scenario run: 97.5% of the D4 run's pictures matched in
+    order (the rest the mode menu and wrestler select). Toyota
+    select screen from a saved state pixel-identical. Linux and
+    Windows builds clean apart from the existing warnings.
+
+================================================================
 SETTINGS REFERENCE
 ----------------------------------------------------------------
   All live in mednafen.cfg, no rebuild needed.
@@ -749,8 +866,8 @@ SETTINGS REFERENCE
                                     flag in vertical blanking
   pcfx.interlace_odd_262       1    odd interlaced field 262
                                     lines, stock 0
-  pcfx.vdc_sm_sprite_limit     1    HuC6270 SM 2 / SM 3 sprite
-                                    limits, stock 0
+  pcfx.vdc_sm_sprite_limit     1    HuC6270 sprites a line from
+                                    the line's timing, stock 0
   pcfx.satb_dma_clocks      1093    HuC6270 clocks a SATB DMA
                                     takes, stock 1024
   pcfx.psg_lfo_write_block     1    PSG channel 2 waveform writes
@@ -758,6 +875,19 @@ SETTINGS REFERENCE
                                     stock 0
   pcfx.psg_volume_steps        1    PSG main volume and balance
                                     in even 3 dB steps, stock 0
+  pcfx.fpu_operand_timing      1    V810 floating point by
+                                    operand, stock 0
+  pcfx.movbsu_timing           1    V810 MOVBSU by length and
+                                    offsets, stock 0
+  pcfx.irq_entry_clocks       48    extra interrupt entry
+                                    clocks, stock 0
+  pcfx.psg_gain_db           2.3    PSG level against CD-DA and
+                                    ADPCM, dB, stock 0
+  pcfx.king_rst_irq            1    bus reset sets KING status
+                                    bit 14, stock 0
+  pcfx.cd_reset_unit_attention 1    unit attention after a bus
+                                    reset held 25 us, stock 0
+  pcfx.cd_ahead_sectors      120    drive read-ahead, 0 none
   pcfx.chroma_gain       0.5-2.0    colour purity, 1.0 = BT.601,
                                     default 0.96
   pcfx.gamma             0.5-2.0    midtone depth, 1.0 = off,

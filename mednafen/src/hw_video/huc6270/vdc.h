@@ -64,11 +64,18 @@ class VDC
 	// Default false.
 	void SetUnlimitedSprites(const bool nospritelimit);
 
-	// Sprite patterns a line in sprite access modes SM 2 and SM 3 (MWR bits 2-3), off by default.  Measured on a real
-	// PC-FX, diagnostic disc D3 test 11 (60 fps capture, 2026-11-29): 8 patterns a line with SM 2 and 4 with SM 3, at
-	// HSR 0202H and HDR 041FH (e = HDE + HSW + HDS + 3 = 11, HuC6270 manual 2.4.1 (6), whose table gives e - 2 = 9 and
-	// (e - 2) / 2 = 4).  Applied only where e is 11; other horizontal settings keep 16, as before.
+	// Sprite patterns a line from the line's timing, off by default (16 a line).  Needs the line length from
+	// SetLineQuarterDots().  Measured on a real PC-FX, diagnostic disc D5 test 06 (60 fps capture, 2026-11-30), 44 cases:
+	// the patterns that fit in the time the display leaves free, (line - display - overhead) / time a pattern, at most
+	// 16.  Display (HDW + 1) * 8 dots.  Overhead 20 dots in SM 0 to SM 2 and 12 in SM 3 (MWR bits 2-3).  A pattern takes
+	// 4 dots in SM 0 and SM 1, 8 in SM 2 and 16 in SM 3.  HDE, HSW and HDS made no difference.  Displays wider than the
+	// widest measured (272 dots at the 5 MHz dot clock, 344 at 7 MHz) take the widest measured figures.  D3 test 11's
+	// 8 in SM 2 and 4 in SM 3 at 256 dots, 5 MHz, follow from the same rule.
 	void SetSMSpriteLimits(const bool on);
+
+	// Line length in quarter dots, for SetSMSpriteLimits(): 1365 at the 5 MHz dot clock, 1820 at 7 MHz, 0 unknown
+	// (no limit from the line's timing).
+	void SetLineQuarterDots(const uint32 quarter_dots);
 
 	// HuC6270 clocks a SATB DMA takes.  Default 1024.  Measured on a real PC-FX, diagnostic disc D4 test 12 (60 fps
 	// capture, 2026-11-30): the end flag about 277 CPU clocks later than with 1024, 69 HuC6270 clocks at the 5 MHz dot
@@ -547,6 +554,7 @@ class VDC
 	bool boundbox_enable;
 	bool unlimited_sprites;
 	bool sm_sprite_limits;	// see SetSMSpriteLimits()
+	uint32 line_quarter_dots;	// see SetLineQuarterDots()
 	int32 sat_dma_clocks;	// see SetSATDMAClocks()
 
 	int active_sprites;
