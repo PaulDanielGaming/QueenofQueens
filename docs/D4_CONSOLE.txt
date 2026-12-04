@@ -18,7 +18,7 @@ METHOD
   Citation  Each test below gives the field counter F at the start of the test in run 1 and
             run 2 (lower right of the screen; vertical blanking interrupts since the program
             started).
-  Mednafen  PaulDanielGaming/QueenofQueens 108ce13: default settings, and the eight timing
+  Mednafen  PaulDanielGaming/pcfx-pdg-mednafen 108ce13: default settings, and the eight timing
             settings at their stock values (pcfx.ram_wait_clocks 0, ram_row_clocks 3,
             rom_wait_clocks 0, vce_read_clocks 0, vdc_write_pace 0, muldiv_extra_clocks 0,
             field_flag_blanking 0, vdc_sm_sprite_limit 0). D4_MEDNAFEN_RESULTS_REV3.txt.

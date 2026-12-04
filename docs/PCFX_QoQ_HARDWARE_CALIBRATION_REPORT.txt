@@ -1,8 +1,8 @@
-PC-FX MEDNAFEN BUILD (mednafen-pcfx-qoq) - HARDWARE CALIBRATION REPORT
+PC-FX PDG MEDNAFEN - HARDWARE CALIBRATION REPORT
 Paul Daniel
 November 4, 2026
 
-Base source:   github.com/PaulDanielGaming/queenofqueens, commit f9a5ad4 (October 27, 2026)
+Base source:   github.com/PaulDanielGaming/pcfx-pdg-mednafen, commit f9a5ad4 (October 27, 2026)
 Commits:       9e7245c (calibration), f02a0d6 (VDC data-port write cost off by default)
 Changed files: mednafen/src/cdrom/scsicd.cpp
                mednafen/src/hw_cpu/v810/v810_cpu.cpp, v810_cpu.h, v810_oploop.inc

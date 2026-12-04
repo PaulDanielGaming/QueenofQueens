@@ -1,7 +1,7 @@
 ================================================================
-Mednafen PC-FX : change log for the Queen of Queens build
-               : Paul Daniel
-               : last updated 2026-11-30
+PC-FX PDG Mednafen : change log
+                   : Paul Daniel
+                   : last updated 2026-12-04
 ================================================================
 
   Five improvements, across four files plus one added library,
@@ -1032,7 +1032,7 @@ BUILD ENVIRONMENT
   separate so a Windows make distclean never disturbs the Linux
   build. Two Linux binaries kept, one with logging, one without.
 
-  Source is public at github.com/PaulDanielGaming/QueenofQueens,
+  Source is public at github.com/PaulDanielGaming/pcfx-pdg-mednafen,
   which serves as the GPL source link for any distributed bundle.
 
 ================================================================

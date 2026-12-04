@@ -18,7 +18,7 @@ METHOD
   Citation  Each test below gives the field counter F at the start of the test in run 1 and
             run 2 (lower right of the screen, vertical blanking interrupts since the program
             started).
-  Mednafen  Before: PaulDanielGaming/QueenofQueens 573d112 (the D4 changes). Now: the build
+  Mednafen  Before: PaulDanielGaming/pcfx-pdg-mednafen 573d112 (the D4 changes). Now: the build
             these findings produced, default settings. Before is the new build with its new
             settings at their old values (pcfx.fpu_operand_timing 0, movbsu_timing 0,
             irq_entry_clocks 0, king_rst_irq 0, cd_reset_unit_attention 0, cd_ahead_sectors 0,
