@@ -756,7 +756,8 @@ Mednafen PC-FX : change log for the Queen of Queens build
       ends in check condition, sense key 6, ASC 29H, until
       REQUEST SENSE (SCSI-2 7.9). Console: TEST UNIT READY
       check condition after a 2.5 ms reset, none after the
-      BIOS's short reset before a program starts.
+      BIOS's short reset before a program starts. Off by
+      default since 2026-12-04 (see section 13).
     - Drive read-ahead (pcfx.cd_ahead_sectors 120, new;
       scsicd.cpp). After a read the drive reads on into its
       buffer at the disc's rate, up to 120 sectors. A read
@@ -786,8 +787,9 @@ Mednafen PC-FX : change log for the Queen of Queens build
     D5 test 12 read the disc with REG.03 left at 00H as D4
     did, so the REG.03 phase rule of section 11 and
     docs/D4_CONSOLE.txt is wrong. The unit attention stands:
-    D4 never sent REQUEST SENSE. D4 on this build gives every
-    failed read of the console but not its 220 time-outs.
+    D4 never sent REQUEST SENSE. D4 on this build with
+    pcfx.cd_reset_unit_attention 1 gives every failed read of
+    the console but not its 220 time-outs.
     docs/D4_CONSOLE.txt corrected.
 
   RESULT (Queen of Queens, default settings, seconds; spin-up
@@ -814,6 +816,49 @@ Mednafen PC-FX : change log for the Queen of Queens build
     order (the rest the mode menu and wrestler select). Toyota
     select screen from a saved state pixel-identical. Linux and
     Windows builds clean apart from the existing warnings.
+
+================================================================
+13. UNIT ATTENTION OFF BY DEFAULT (Dec 4 2026)
+----------------------------------------------------------------
+
+  CAUSE
+    Tengai Makyo Karakuri Kakutouden (Far East of Eden,
+    FXHUD503), original disc and English patch v1.0, on
+    ef8d3fb with default settings: NEC logo, PC-FX logo and
+    the BIOS loading screen, then a black screen. Log:
+    "Exception: ffffffb0 ffb0". Same in auto and accurate CPU
+    mode. Each new D5 drive setting changed alone:
+    pcfx.cd_reset_unit_attention 0 boots, pcfx.king_rst_irq 0
+    hangs. With cd_reset_unit_attention 0 the game boots to
+    the opening movie and title screen and plays through
+    (Tournament to the staff roll). The game runs on the
+    console, so the unit attention model does not hold for
+    its bus reset.
+    Drive log (PCFX_DRIVE_LOG): the game resets the bus 15.04 s
+    after power on, RST held 28718 clocks (1.34 ms), then sends
+    INQUIRY and TEST UNIT READY. With the unit attention, TEST
+    UNIT READY ends in check condition, the game sends no
+    REQUEST SENSE, and it repeats INQUIRY every 8.07 s without
+    end. Console resets known to leave a unit attention: D4
+    and D5 tests 12 and 15, RST held about 2.5 ms. Not settled:
+    a hold threshold between 1.34 and 2.5 ms, or a unit
+    attention cleared once reported (the game would then boot
+    8 s late on the console).
+
+  CHANGE
+    pcfx.cd_reset_unit_attention default 1 -> 0 (pcfx.cpp).
+    1 still gives the D5 model, for D4's drive tests.
+
+  RESULT
+    New config written on first run carries 0. Queen of
+    Queens Disc A: BIOS, save memory prompt, full intro to
+    the title screen. Disc B: BIOS to the title screen.
+    Far East of Eden (original disc): opening movie, title
+    screen at 132 s and the battle demo; with
+    cd_reset_unit_attention 1 a black screen and the
+    exception, as reported.
+    Linux and Windows builds clean apart from the existing
+    warnings.
 
 ================================================================
 SETTINGS REFERENCE
@@ -885,7 +930,7 @@ SETTINGS REFERENCE
                                     ADPCM, dB, stock 0
   pcfx.king_rst_irq            1    bus reset sets KING status
                                     bit 14, stock 0
-  pcfx.cd_reset_unit_attention 1    unit attention after a bus
+  pcfx.cd_reset_unit_attention 0    unit attention after a bus
                                     reset held 25 us, stock 0
   pcfx.cd_ahead_sectors      120    drive read-ahead, 0 none
   pcfx.chroma_gain       0.5-2.0    colour purity, 1.0 = BT.601,

@@ -244,6 +244,7 @@ static int64 PCFXLastActivityTS = 0;    // not added into savestates (timing onl
 //                              attention: until REQUEST SENSE, every command but INQUIRY ends in check condition
 //                              with sense key 6, ASC 29H (D5 test 12; SCSI-2 7.9).  The BIOS's own reset, RST set and
 //                              cleared by two writes in a row, leaves none (D5 test 12, first TEST UNIT READY).
+//                              Off by default: Tengai Makyo Karakuri Kakutouden stops at a black screen with it on.
 //  pcfx.cd_ahead_sectors       after a read the drive goes on reading into its buffer, at the disc's rate, up to this
 //                              many sectors.  A later read whose sectors are all in the buffer takes no seek and no
 //                              spin-up (D5 tests 13, 15 and 20: 1 to 8 ms after up to 30 s idle).  CD-DA play stops the
